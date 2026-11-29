@@ -1,13 +1,13 @@
 name: Patched image
 
-# Fork-only build of the v0.1.18 patches: the published image, pinned by digest, plus the patched file.
-# Lives only on the integration branch release/v0.1.18-fmoraes (v0.1.18 + each topic branch). Runs by hand from a
+# Fork-only build of the v0.1.19 patches: the published image, pinned by digest, plus the patched file.
+# Lives only on the integration branch release/v0.1.19-fmoraes (v0.1.19 + each topic branch). Runs by hand from a
 # release/** branch (Actions > Run workflow) and on a `v*-fmoraes.*` tag. Nothing else on this branch runs: the
 # upstream workflows are deleted from it, so the tag cannot start a release, a signing job or a cloud call.
 #
 # 1. gate: the patched tree installs from the lockfile, every package typechecks (apps/web included, as upstream
 #    does it) and the tests around the changed file pass.
-# 2. image: the base file is checked against the v0.1.18 blob, the patched file is copied over it, and the result
+# 2. image: the base file is checked against the v0.1.19 blob, the patched file is copied over it, and the result
 #    is pushed to ghcr only if the gate passed. A version tag is written once: a rerun finds it and pushes nothing.
 #
 # A new patch version is a new commit that changes VERSION below, and a new tag of the same name.
@@ -24,13 +24,13 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSION: v0.1.18-fmoraes.1
+  VERSION: v0.1.19-fmoraes.1
   IMAGE: ghcr.io/fmoraes-dev/agentes
-  BASE: ghcr.io/agentes-chat/agentes@sha256:a9cd9ebdaeb119356b57828dfd0ff5029c82f738ddfd52a20f728a195d3dffd3
+  BASE: ghcr.io/agentes-chat/agentes@sha256:2709389a58a32e37bc82ea02fdcf07df1d62f0fdc460d6dcadf2ac724e31cd0d
   FILE: packages/engine/src/machine-accounts.ts
-  # sha256 of FILE at v0.1.18 (what the base image holds) and of the patched FILE in this tree.
-  BASE_SHA256: 979d5358151a7cb464801a0b2547ec951f9ff523e368d1efeac226784ae33d20
-  PATCHED_SHA256: d664e05010d65b82ada0cd28a97b6f878b00904d398e650ac51a2301e10f1eae
+  # sha256 of FILE at v0.1.19 (what the base image holds) and of the patched FILE in this tree.
+  BASE_SHA256: bcbf784387dbd644a4cf3dffaa7741e077fa92b11ae7180d56ac289f6ee852ac
+  PATCHED_SHA256: 642b74f2f15bfa3a40e44dd521502a74823f1293db5d318e5c70b1b19d9aa94a
 
 defaults:
   run:
@@ -136,7 +136,7 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.base.name=ghcr.io/agentes-chat/agentes
-            org.opencontainers.image.base.digest=sha256:a9cd9ebdaeb119356b57828dfd0ff5029c82f738ddfd52a20f728a195d3dffd3
+            org.opencontainers.image.base.digest=sha256:2709389a58a32e37bc82ea02fdcf07df1d62f0fdc460d6dcadf2ac724e31cd0d
       - name: Digest
         if: steps.free.outputs.free == 'true'
         env:
