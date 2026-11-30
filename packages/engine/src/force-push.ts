@@ -14,6 +14,28 @@ export function setForcePushAsk(on: boolean) {
   asks = on;
 }
 
+/**
+ * The folders besides `agentes/<handle>/` whose branches an agent may force-push when it created them
+ * (`FORCE_PUSH_BRANCHES`, ADR 0024 addendum): each `<folder>/*`, as the config checked it. Empty: only its own
+ * `agentes/` branches, as upstream has it.
+ */
+let globs: readonly string[] = [];
+
+export function setForcePushBranches(list: readonly string[]) {
+  globs = [...list];
+}
+
+/** `folder/*` takes every branch under that folder (nested ones too), never the folder's name alone. */
+export const matchesBranchGlob = (glob: string, branch: string) =>
+  glob.endsWith("/*") && branch.length > glob.length - 1 && branch.startsWith(glob.slice(0, -1));
+
+/**
+ * Whether a pattern makes `branch` one of an agent's to force-push in a repository whose default branch is
+ * `defaultBranch`: a pattern that would also match that default branch is no pattern there, whatever the config says.
+ */
+export const patternFits = (patterns: readonly string[], branch: string, defaultBranch: string) =>
+  patterns.some((g) => matchesBranchGlob(g, branch) && !matchesBranchGlob(g, defaultBranch));
+
 /** Whether the server allows force pushes to be asked for (`setForcePushAsk`): the ceiling of every workspace. */
 export const forcePushAskInstance = () => asks;
 
@@ -25,4 +47,12 @@ export async function forcePushAsk(db: Executor, orgId: string): Promise<boolean
     .from(schema.organizationSettings)
     .where(eq(schema.organizationSettings.orgId, orgId));
   return row?.on ?? true;
+}
+
+/**
+ * The patterns that widen an agent's branches in this workspace: the server's list while force pushes may be asked
+ * for here (the workspace's switch stays the on/off), else none.
+ */
+export async function forcePushPatterns(db: Executor, orgId: string): Promise<readonly string[]> {
+  return globs.length > 0 && (await forcePushAsk(db, orgId)) ? globs : [];
 }
