@@ -470,8 +470,11 @@ export const KILLED_NOTE =
 /** Which computer the agent's tools act on (from `agentComputerInfo`). */
 type ComputerInfo = Awaited<ReturnType<typeof agentComputerInfo>>;
 
-/** One or two sentences the agent reads about its computer, in `run_code`'s description. */
-export function computerSentence(info: ComputerInfo) {
+/**
+ * One or two sentences the agent reads about its computer, in `run_code`'s description. `envAsks`: an env file asks a
+ * person in the agent's workspace (`envFilesAsk`), else it is refused like a key.
+ */
+export function computerSentence(info: ComputerInfo, envAsks: boolean) {
   if (info.kind === "removed") {
     return REMOVED_COMPUTER_MESSAGE.replace(/\.$/, " (calls fail until then).");
   }
@@ -501,7 +504,7 @@ export function computerSentence(info: ComputerInfo) {
         : "Paths outside your folder (and those) are refused; ask for another folder with request_folder_access.",
     info.execAllowed
       ? "When asked about something on it, find out yourself before answering: run the tool's CLI in a non-interactive form (--help, --json, -p) or a tool made for that question (e.g. `npx ccusage` sums Claude Code's token use and cost from its local session logs). A command that only works interactively is not a dead end: look for another way to the same data. " +
-        (envFilesAsk()
+        (envAsks
           ? "Never read or show credential files, tokens or keys, even when you can reach them. A `.env` file asks a person every time: touch one only when the work needs it, and say why."
           : "Never read or show credential files, tokens, keys or .env files, even when you can reach them.") +
         " Hand work back to the person only when it truly needs them (a sign-in, a password, a screen only they can see), and then say exactly what to do."
@@ -930,16 +933,18 @@ export function createSandboxToolSource(
     sessionId?: string,
     devices = false,
     maxTimeout = SANDBOX_LIMITS.machineMaxTimeoutSeconds,
+    envAsks = false,
   ): ToolDefinition[] => [
     {
       name: "run_code",
-      description: `Run Python, Node.js or bash code. ${computerSentence(computerInfo)}${computerInfo.kind === "machine" && computerInfo.execAllowed && sessionId ? ` ${claudeCodeSentence(sessionId, tasksOn(computerInfo), computerInfo.managed)}` : ""}${computerInfo.kind === "machine" && computerInfo.execAllowed && !tasksOn(computerInfo) ? ` Its agentes.chat program is too old for background tasks. ${runnerUpdateWay({ kind: computerInfo.managed ? "managed" : null })}` : ""} Returns exit code, stdout and stderr. Default timeout ${execTimeout} s, at most ${maxTimeout} s.${deps.vault ? " With `keys`, saved Vault keys (their variable names, from vault_list) are set as environment variables of this one command only: use them as `$NAME` (bash) or `os.environ` / `process.env`, never print them (output shows them as [secret:NAME]). A routine's own run uses the keys its creator allowed and asks a person for any other; a run started by what a routine read gets none." : ""}`,
+      description: `Run Python, Node.js or bash code. ${computerSentence(computerInfo, envAsks)}${computerInfo.kind === "machine" && computerInfo.execAllowed && sessionId ? ` ${claudeCodeSentence(sessionId, tasksOn(computerInfo), computerInfo.managed)}` : ""}${computerInfo.kind === "machine" && computerInfo.execAllowed && !tasksOn(computerInfo) ? ` Its agentes.chat program is too old for background tasks. ${runnerUpdateWay({ kind: computerInfo.managed ? "managed" : null })}` : ""} Returns exit code, stdout and stderr. Default timeout ${execTimeout} s, at most ${maxTimeout} s.${deps.vault ? " With `keys`, saved Vault keys (their variable names, from vault_list) are set as environment variables of this one command only: use them as `$NAME` (bash) or `os.environ` / `process.env`, never print them (output shows them as [secret:NAME]). A routine's own run uses the keys its creator allowed and asks a person for any other; a run started by what a routine read gets none." : ""}`,
       scope: SANDBOX_SCOPE,
       readsOutside: true,
       sensitive: requireApproval,
       whyAsks: true,
       // An env file in the script: a person decides each time (ADR 0173 addendum).
-      asksAlways: (input) => envFilesAsk() && envInCode(str(input.code), str(input.language)),
+      asksAlways: async (input, ctx) =>
+        envInCode(str(input.code), str(input.language)) && (await envFilesAsk(ctx.db, ctx.orgId)),
       inputSchema: {
         type: "object",
         properties: {
@@ -1054,7 +1059,8 @@ export function createSandboxToolSource(
           const target = await agentComputerInfo(deps, ctx.orgId, ctx.agentId);
           const more = others?.text ? `\n\n${others.text}` : "";
           if (target.kind !== "none") {
-            if (target.kind === "removed") return { content: `${computerSentence(target)}${more}`, isError: !more };
+            if (target.kind === "removed")
+              return { content: `${computerSentence(target, false)}${more}`, isError: !more };
             const os =
               target.os === "darwin"
                 ? "macOS"
@@ -1094,7 +1100,7 @@ export function createSandboxToolSource(
       description:
         "Write a text file in your computer's workspace (creates folders; overwrites). Checks the syntax of JavaScript, TypeScript, JSON, YAML and TOML files. Write a long file in parts with append.",
       scope: SANDBOX_SCOPE,
-      asksAlways: (input) => envFilesAsk() && isEnvFile(str(input.path)),
+      asksAlways: async (input, ctx) => isEnvFile(str(input.path)) && (await envFilesAsk(ctx.db, ctx.orgId)),
       inputSchema: {
         type: "object",
         properties: {
@@ -1148,7 +1154,7 @@ export function createSandboxToolSource(
       description: "Read a text file from your computer's workspace.",
       scope: SANDBOX_SCOPE,
       readsOutside: true,
-      asksAlways: (input) => envFilesAsk() && isEnvFile(str(input.path)),
+      asksAlways: async (input, ctx) => isEnvFile(str(input.path)) && (await envFilesAsk(ctx.db, ctx.orgId)),
       inputSchema: {
         type: "object",
         properties: { path: pathProp, ...computerProp(devices) },
@@ -2188,8 +2194,9 @@ export function createSandboxToolSource(
     sessionId?: string,
     devices = false,
     holds = "",
+    envAsks = false,
   ): ToolDefinition[] => [
-    ...baseTools(requireApproval, execTimeout, computerInfo, sessionId, devices),
+    ...baseTools(requireApproval, execTimeout, computerInfo, sessionId, devices, undefined, envAsks),
     ...(computerInfo.kind === "machine" && tasksOn(computerInfo)
       ? taskTools(requireApproval, computerInfo, devices)
       : []),
@@ -2250,8 +2257,17 @@ export function createSandboxToolSource(
       const holds = keepsRunning(computer)
         ? await holdsText({ db: ctx.db, ...(deps.pubsub ? { pubsub: deps.pubsub } : {}) }, ctx.orgId, ctx.agentId)
         : "";
+      const envAsks = computer.kind === "machine" && (await envFilesAsk(ctx.db, ctx.orgId));
       const tools = keep(
-        build(settings.requireApproval, settings.execTimeoutSeconds, computer, ctx.threadRootId, devices, holds),
+        build(
+          settings.requireApproval,
+          settings.execTimeoutSeconds,
+          computer,
+          ctx.threadRootId,
+          devices,
+          holds,
+          envAsks,
+        ),
       );
       if (!mission) return tools;
       return tools.map((t) => ({

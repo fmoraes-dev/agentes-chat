@@ -682,10 +682,9 @@ describe("always", () => {
   });
 
   test("an env file is never allowed here, whatever the level: the agent is sent to the tools whose call asks", () => {
-    setEnvFilesAsk(true);
     const scope = { cwd: "/work", folders: ["/work"], home: "/home/ada" };
     const prompt = (tool_name: string, input: Record<string, unknown>, asksFirst: boolean) =>
-      JSON.parse(runPermissionPrompt({ tool_name, input, scope }, { canRun: true, asksFirst })) as {
+      JSON.parse(runPermissionPrompt({ tool_name, input, scope }, { canRun: true, asksFirst, envAsks: true })) as {
         behavior: string;
         message?: string;
         code?: string;

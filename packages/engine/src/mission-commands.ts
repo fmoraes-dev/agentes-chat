@@ -363,16 +363,18 @@ export async function handlePermissionPrompt(
   const outbound = outboundCallProblem(tool, input);
   if (outbound) return deny(outbound.message, outbound.code);
   const scope = scopeOf(args.scope);
-  // Secrets, with any tool that reads: refused the same way (ADR 0053 §3). With `ENV_FILES_ASK` off the env files are
+  // The workspace's own choice, else the server's `ENV_FILES_ASK`.
+  const envAsks = await envFilesAsk(deps.db, mission.orgId);
+  // Secrets, with any tool that reads: refused the same way (ADR 0053 §3). With env files not asked for they are
   // among them, as upstream had it (ADR 0173, addendum).
-  if (secretRead(tool, input, scope ?? undefined, !envFilesAsk())) return deny(SECRET_MESSAGE, "secret");
+  if (secretRead(tool, input, scope ?? undefined, !envAsks)) return deny(SECRET_MESSAGE, "secret");
   // Plain reads (`ls` of any folder, read-only git, a GET): allowed, nothing posted.
-  if (scope && readOnlyCall(tool, input, scope, "work", !envFilesAsk())) return allow();
+  if (scope && readOnlyCall(tool, input, scope, "work", !envAsks)) return allow();
   if (mission.status !== "active" && mission.status !== "awaiting_close")
     return deny("The plan isn't approved yet: only read for now.", "plan");
   // An env file always asks (ADR 0173, addendum): no rule of the mission or the agent, no mode and no judge lets it
   // through, and its card offers no "Aprovar sempre" (no rules, no kind).
-  const env = envFilesAsk() && envFileCall(tool, input, scope ?? undefined);
+  const env = envAsks && envFileCall(tool, input, scope ?? undefined);
   // "Aprovar sempre nesta missão" covers it.
   if (!env && allowedBy(await missionAllowRules(deps.db, mission.id), tool, input)) return allow();
   // "Aprovar sempre para o agente" covers its kind (never the deny list, a push, a secret or what code refuses).
@@ -480,7 +482,7 @@ export async function decideCommand(
     );
   }
   // An env file's card keeps nothing (`handlePermissionPrompt`): it asks again the next time.
-  if (envFilesAsk() && decision === "always" && p.rules.length === 0) {
+  if ((await envFilesAsk(deps.db, orgId)) && decision === "always" && p.rules.length === 0) {
     throw new ConflictError("This command always asks", "approval.always_unavailable");
   }
   if (decision === "agent") {
@@ -634,6 +636,8 @@ export function runPermissionPrompt(
     canRun: boolean;
     /** The agent always asks (ADR 0173): what isn't a plain read is sent to `run_code`, whose call asks a person. */
     asksFirst?: boolean;
+    /** An env file asks a person here (`envFilesAsk` of the agent's workspace); left out, it is refused like a key. */
+    envAsks?: boolean;
   },
 ): string {
   const refused = refusedOnComputer(args);
@@ -651,8 +655,8 @@ export function runPermissionPrompt(
   const outbound = outboundCallProblem(tool, input);
   if (outbound) return deny(outbound.message, outbound.code);
   const scope = scopeOf(args.scope);
-  if (secretRead(tool, input, scope ?? undefined, !envFilesAsk())) return deny(SECRET_MESSAGE, "secret");
-  if (scope && readOnlyCall(tool, input, scope, "work", !envFilesAsk())) return allow();
+  if (secretRead(tool, input, scope ?? undefined, !opts.envAsks)) return deny(SECRET_MESSAGE, "secret");
+  if (scope && readOnlyCall(tool, input, scope, "work", !opts.envAsks)) return allow();
   if (!opts.canRun) {
     return deny(
       `Running commands on this computer is turned off for you. If the request needs it, ask for it with request_permission (sandbox:run). ${NO_TERMINAL_COMMANDS}`,
@@ -661,7 +665,7 @@ export function runPermissionPrompt(
   }
   // An env file asks a person every time, whatever the agent's level: nobody answers a card here, so the agent is
   // sent to the tools that open one (`read_file`, `write_file`, `run_code`: `asksAlways`).
-  if (envFilesAsk() && envFileCall(tool, input, scope ?? undefined)) return deny(ENV_ASK_MESSAGE, "asks");
+  if (opts.envAsks && envFileCall(tool, input, scope ?? undefined)) return deny(ENV_ASK_MESSAGE, "asks");
   const reason = badActorReason(tool, input, scope ?? NO_SCOPE);
   if (reason === null) {
     return opts.asksFirst

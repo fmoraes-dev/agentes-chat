@@ -149,7 +149,12 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
     async tools(ctx: ToolContext): Promise<ToolDefinition[]> {
       const connected = teamGitConnections(await activeConnections(ctx.db, ctx.orgId));
       if (connected.length === 0) return [];
-      return [listTool(), waitTool(), ...connected.flatMap(({ host, connection }) => toolsOn(host, connection))];
+      const forcePush = await forcePushAsk(ctx.db, ctx.orgId);
+      return [
+        listTool(),
+        waitTool(),
+        ...connected.flatMap(({ host, connection }) => toolsOn(host, connection, forcePush)),
+      ];
     },
   };
 
@@ -269,7 +274,7 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
     };
   }
 
-  function toolsOn(host: GitHost, connection: ConnectorConnection): ToolDefinition[] {
+  function toolsOn(host: GitHost, connection: ConnectorConnection, forcePush: boolean): ToolDefinition[] {
     {
       const named = (verb: GitVerb) => gitToolName(host.id, verb);
       const scopeOf = (verb: GitVerb) => connectorScope(host.id, GIT_TOOL_SCOPES[verb]);
@@ -665,7 +670,7 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
         (tool) =>
           (tool.name !== named("open_pull_request") || host.openPullRequest) &&
           (tool.name !== named("delete_branches") || host.deleteBranch) &&
-          (tool.name !== named("request_force_push") || forcePushAsk()),
+          (tool.name !== named("request_force_push") || forcePush),
       );
     }
   }

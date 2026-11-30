@@ -56,6 +56,7 @@ import {
   setCommandApproval,
   setEnvFilesAsk,
   setParticipant,
+  setSensitiveOperations,
   startMachineTask,
   startMission,
   startSessionTask,
@@ -1480,6 +1481,33 @@ describe("missions (ADR 0029)", () => {
         behavior: "deny",
         code: "secret",
       });
+    });
+
+    test("a workspace's own choice wins over ENV_FILES_ASK, both ways, and no choice follows the server", async () => {
+      const { view, main, prompt: ask } = await working();
+      const env = {
+        tool_name: "Read",
+        input: { file_path: "/w/app/.env" },
+        scope: { cwd: "/w/app", folders: ["/w/app"], home: "/w" },
+      };
+      const choose = (envFilesAsk: boolean | null) =>
+        setSensitiveOperations(f.db, f.owner.id, f.org.id, { envFilesAsk });
+      // Server off, nothing chosen: refused like a key.
+      expect(await ask(main.taskId, env)).toMatchObject({ behavior: "deny", code: "secret" });
+      // The workspace turns it on: a card, and it keeps nothing.
+      await choose(true);
+      const card = await ask(main.taskId, env);
+      expect(card.status).toBe("pending");
+      await expect(
+        decideCommand(md(), f.owner.id, f.org.id, view.id, card.request_id as string, "always"),
+      ).rejects.toMatchObject({ code: "approval.always_unavailable" });
+      // Server on, the workspace turns it off: refused again, no new card.
+      setEnvFilesAsk(true);
+      await choose(false);
+      expect(await ask(main.taskId, env)).toMatchObject({ behavior: "deny", code: "secret" });
+      // Back to following the server, which asks.
+      await choose(null);
+      expect((await ask(main.taskId, env)).status).toBe("pending");
     });
 
     describe("Pedir aprovação de comandos (the deny list, plain reads, the judge)", () => {
