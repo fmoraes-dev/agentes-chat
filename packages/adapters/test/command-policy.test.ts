@@ -1403,11 +1403,11 @@ describe("whether a push waits for a person", () => {
         true,
       ]);
     }
-    expect(await never("git push --force origin cursor/pap-582-fix")).toEqual({
-      message:
-        "This is a force push to cursor/pap-582-fix, a branch others may share: our git proxy never lets it through. Push without force, after bringing in what changed there (git pull --rebase). Never give the person a terminal command to run.",
-      never: true,
-    });
+    // A force push goes on to our proxy, which decides it (a branch the agent created, a person's approval each time);
+    // to a remote that isn't ours it still waits.
+    expect(await never("git push --force origin cursor/pap-582-fix")).toBeNull();
+    expect(await never("git push --force origin develop")).toMatchObject({ never: true });
+    expect(await never("git push --force origin cursor/pap-582-fix", facts())).toMatchObject({ never: false });
     // A bare push goes where its branch's push remote says.
     const fork = facts({
       proxied: ["fork"],

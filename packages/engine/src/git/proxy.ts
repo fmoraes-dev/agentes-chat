@@ -8,20 +8,23 @@ import { and, type Database, eq, isNull, schema } from "@agenteschat/db";
 import { recordAudit } from "../audit";
 import { connectorScope } from "../connectors/catalog";
 import { type ConnectorDeps, GITHUB_APP_AUTH } from "../connectors/connections";
-import { forcePushAsk } from "../force-push";
+import { forcePushAsk, forcePushPatterns, matchesBranchGlob, patternFits } from "../force-push";
 import { isRightHand } from "../right-hand";
 import { rightHandPlaceOn } from "../right-hand-seats";
 import { standingRefusal } from "../standing";
 import { CONNECTOR_ALL, freshGrantedKeys, grantKey, isAllowed, toolAccess } from "../tools/scopes";
 import {
   branchBlock,
+  branchTrail,
   claimForcePush,
   forcePushGrants,
   githubToken,
+  guardedWhenMissing,
   hostConnectionToken,
   type PushGrant,
   pushGrantKey,
   pushGrants,
+  trailIsAgents,
   validBranch,
 } from "./branches";
 import { machineGitGen, verifyGitToken } from "./credential";
@@ -40,7 +43,7 @@ import {
   repoRefName,
 } from "./hosts";
 import { hostAt } from "./hosts/reach";
-import { parseReceivePackRequest, pkt, type RefCommand, readPack, walkToOld, ZERO_OID } from "./pack";
+import { parseReceivePackRequest, pkt, type RefCommand, readPack, reportedRefs, walkToOld, ZERO_OID } from "./pack";
 import { personAccountOfPush } from "./person-account";
 import { agentRepositoryList } from "./repos";
 
@@ -89,6 +92,39 @@ const text = (status: number, message: string, extra: Record<string, string> = {
 
 const NAME = /^[A-Za-z0-9_.-]{1,100}$/;
 
+/** What a host's answer to a push may weigh before we stop reading which refs it took: a report, a few lines. */
+const REPORT_BYTES = 1024 * 1024;
+
+/** A body read up to `max` bytes: its bytes when it ended by then, and in any case the body whole, to relay. */
+async function readReport(body: ReadableStream<Uint8Array>, max: number) {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      const whole = Buffer.concat(chunks);
+      return { whole: new Uint8Array(whole), body: new Uint8Array(whole) };
+    }
+    chunks.push(value);
+    size += value.byteLength;
+    if (size > max) {
+      const rest = new ReadableStream<Uint8Array>({
+        start: (c) => {
+          for (const chunk of chunks) c.enqueue(chunk);
+        },
+        pull: async (c) => {
+          const next = await reader.read();
+          if (next.done) c.close();
+          else c.enqueue(next.value);
+        },
+        cancel: (reason) => reader.cancel(reason),
+      });
+      return { whole: null, body: rest };
+    }
+  }
+}
+
 /** `owner/repo(.git)/(info/refs|git-upload-pack|git-receive-pack)` → its parts, or null. */
 export function parseGitPath(path: string) {
   const m = /^([^/]+)\/([^/]+?)(?:\.git)?\/(info\/refs|git-upload-pack|git-receive-pack)$/.exec(path);
@@ -119,10 +155,12 @@ export function gitAccess(keys: Set<string>, connectionId: string, host: GitHost
  * A push command as the proxy reads it before any grant: the agent's own branch (`agentes/{handle}/…`, or under a
  * handle it had before a rename) goes; tags, deletes (`delete_branches` deletes), refs that aren't branches and
  * creating someone else's branch are refused; an update of any other existing branch goes only with a grant
- * (`request_branch_push`).
+ * (`request_branch_push`). A branch under the server's patterns (`FORCE_PUSH_BRANCHES`) is the agent's when the proxy
+ * saw it create it, which only the proxy can tell: the verdict is `pattern`, settled where the audit and the host are.
  */
 export type RefVerdict =
   | { ok: true }
+  | { pattern: string }
   | { grant: string }
   | { refused: string; kind: "tag" | "delete" | "ref" | "create" };
 
@@ -131,6 +169,7 @@ export function refRule(
   handle: string,
   previousHandles: string[] = [],
   host: GitHostId = "github",
+  patterns: readonly string[] = [],
 ): RefVerdict {
   if (cmd.ref.startsWith("refs/tags/")) return { refused: "tags can't be pushed by agents", kind: "tag" };
   if (cmd.newOid === ZERO_OID) {
@@ -146,8 +185,10 @@ export function refRule(
     if (cmd.ref.startsWith(own) && cmd.ref.length > own.length) return { ok: true };
   }
   const branch = cmd.ref.startsWith("refs/heads/") ? cmd.ref.slice("refs/heads/".length) : "";
-  if (!validBranch(branch)) return { refused: `agents push only to branches agentes/${handle}/…`, kind: "ref" };
-  if (cmd.oldOid === ZERO_OID) return { refused: `agents create only branches agentes/${handle}/…`, kind: "create" };
+  const scope = [`agentes/${handle}/…`, ...patterns].join(" or ");
+  if (!validBranch(branch)) return { refused: `agents push only to branches ${scope}`, kind: "ref" };
+  if (patterns.some((g) => matchesBranchGlob(g, branch))) return { pattern: branch };
+  if (cmd.oldOid === ZERO_OID) return { refused: `agents create only branches ${scope}`, kind: "create" };
   return { grant: branch };
 }
 
@@ -233,7 +274,8 @@ export async function readBody(req: Request, max: number) {
  * - The computer authenticates with our short-lived per-computer credential.
  * - Policy is checked here, the same on every git host (ADR 0227; the host is the connection's): the agent's
  *   `git.read` / `git.write` grants on that connection (and repo list, when set); pushes to
- *   `agentes/{handle}/*`, or to another existing branch a person approved
+ *   `agentes/{handle}/*` (and, where the server names folders for it, `FORCE_PUSH_BRANCHES`, the branches the proxy
+ *   saw this agent create), or to another existing branch a person approved
  *   (`request_branch_push`) that its host says isn't the default or protected;
  *   fast-forward only, no tags or deletes; size limits and at most 100 refs.
  * - The request goes to the host with the org's token added here (on GitHub, a GitHub App
@@ -455,12 +497,19 @@ async function proxyGit(
   const others = new Map<string, string>();
   /** The agent's own branches by ref: the only ones a person's approval lets it force-push. */
   const own = new Map<string, string>();
+  /** The server's patterns (`FORCE_PUSH_BRANCHES`), while this workspace may ask for force pushes: none by default. */
+  const patterns = await forcePushPatterns(deps.db, claims.orgId);
+  /** Branches under those patterns by ref: the agent's own when it created them, settled below. */
+  const patterned = new Map<string, { branch: string; cmd: RefCommand }>();
+  /** The new branches among them: nothing to ask, written down as created once the host says they landed. */
+  const creating = new Set<string>();
   for (const cmd of request.commands) {
-    const verdict = refRule(cmd, agent.handle, agent.previousHandles, host.id);
+    const verdict = refRule(cmd, agent.handle, agent.previousHandles, host.id, patterns);
     if ("refused" in verdict) {
       reasons.set(cmd.ref, verdict.refused);
       told.add(verdict.kind === "delete" && host.deleteBranch ? onHost(DELETE_BRANCHES_POINTER) : verdict.refused);
-    } else if ("grant" in verdict) others.set(cmd.ref, verdict.grant);
+    } else if ("pattern" in verdict) patterned.set(cmd.ref, { branch: verdict.pattern, cmd });
+    else if ("grant" in verdict) others.set(cmd.ref, verdict.grant);
     else own.set(cmd.ref, cmd.ref.slice("refs/heads/".length));
   }
   const pushTool = gitToolName(host.id, "request_branch_push");
@@ -477,6 +526,44 @@ async function proxyGit(
       connectionId: connection.id,
     }),
   );
+  if (patterned.size > 0) {
+    const facts = await host.branchFacts(at, bearer, parsed.path, [
+      ...new Set([...patterned.values()].map((p) => p.branch)),
+    ]);
+    /** The agent created it here and the tip being replaced is the one the proxy last saw land, or built on it. */
+    const createdHere = async (ref: string, oldOid: string) => {
+      const trail = await branchTrail(
+        deps.db,
+        { orgId: claims.orgId, connectionId: connection.id, repo: repoName },
+        ref,
+      );
+      if (!trailIsAgents(trail, claims.agentId) || !trail.tip) return false;
+      return (
+        trail.tip === oldOid ||
+        ((await host.descends?.(at, bearer, parsed.path, trail.tip, oldOid).catch(() => false)) ?? false)
+      );
+    };
+    for (const [ref, { branch, cmd }] of patterned) {
+      const fits = facts !== null && patternFits(patterns, branch, facts.defaultBranch);
+      const block = facts ? branchBlock(facts, branch, false) : "unknown";
+      if (cmd.oldOid === ZERO_OID) {
+        if (fits && block === "missing" && facts && !guardedWhenMissing(facts, branch)) creating.add(ref);
+        else {
+          const why = !facts
+            ? `${host.label} didn't answer: nothing was pushed, try again`
+            : fits && block === "missing"
+              ? `${branch} is guarded by a rule on ${host.label}: push to agentes/${agent.handle}/<topic> and open a ${host.request}`
+              : fits
+                ? `${branch} exists already on ${host.label}`
+                : `agents create only branches agentes/${agent.handle}/…`;
+          reasons.set(ref, why);
+          told.add(why);
+        }
+      } else if (fits && block === null && (await createdHere(ref, cmd.oldOid))) own.set(ref, branch);
+      // Any other existing branch is someone else's, whatever its name: a person's approval, fast-forward only.
+      else others.set(ref, branch);
+    }
+  }
   const grants =
     others.size > 0 && mayAsk
       ? await pushGrants(
@@ -598,6 +685,19 @@ async function proxyGit(
   const asPerson = res !== null && res.status !== 401 && res.status !== 403 && res.status !== 404;
   if (res && !asPerson) await res.body?.cancel().catch(() => undefined);
   if (!res || !asPerson) res = await forward(body);
+  // The host's report says which refs landed (a 200 can still carry `ng`): only those are written down as pushed
+  // there, and a branch counts as created only when its creation landed.
+  let landed: string[] = [];
+  // Read only when a branch under a pattern is in the push: any other push is relayed untouched, as ever. An answer
+  // too long to read whole (a hook's progress) is relayed as it is and records nothing.
+  if (res.ok && res.body && patterned.size > 0) {
+    const read = await readReport(res.body, REPORT_BYTES);
+    if (read.whole) {
+      const took = reportedRefs(read.whole);
+      landed = request.commands.filter((c) => took.has(c.ref)).map((c) => c.ref);
+    }
+    res = new Response(read.body, { status: res.status, headers: res.headers });
+  }
   if (res.ok) {
     await recordAudit(deps.db, {
       orgId: claims.orgId,
@@ -612,6 +712,8 @@ async function proxyGit(
         commits,
         ...(granted.size > 0 ? { grants: Object.fromEntries([...granted].map(([ref, g]) => [ref, g.grant])) } : {}),
         ...(forced.size > 0 ? { forceApprovals: [...forced.values()] } : {}),
+        ...(landed.length > 0 ? { landed } : {}),
+        ...(landed.some((r) => creating.has(r)) ? { created: landed.filter((r) => creating.has(r)) } : {}),
       },
     }).catch(() => undefined);
   }
