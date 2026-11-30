@@ -80,7 +80,7 @@ import { AccountSection } from "@/components/AccountSettings";
 import { AiAppsSection } from "@/components/AiApps";
 import { AppearanceSection } from "@/components/AppearanceSettings";
 import { ApprovalsSection } from "@/components/ApprovalCover";
-import { WorkspaceApprovalsRow } from "@/components/ApprovalsLevelDialog";
+import { SensitiveOperationsRows, WorkspaceApprovalsRow } from "@/components/ApprovalsLevelDialog";
 import { AppsDownloadSection } from "@/components/AppsDownload";
 import { AuditSection } from "@/components/Audit";
 import { AutoModelsRow } from "@/components/AutoModels";
@@ -585,6 +585,7 @@ function GeneralSection() {
         {!personal && zoneRow}
         {checkRow}
         <WorkspaceApprovalsRow />
+        <SensitiveOperationsRows />
         {modeRow}
       </SettingRows>
     </Card>
