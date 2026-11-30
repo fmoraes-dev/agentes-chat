@@ -54,6 +54,7 @@ import {
   setAgentAudience,
   setAgentComputerTarget,
   setCommandApproval,
+  setEnvFilesAsk,
   setParticipant,
   startMachineTask,
   startMission,
@@ -69,6 +70,7 @@ import { missionComputerBrain, ownerWrites } from "./mission-helpers";
 
 let f: Fixture;
 afterEach(async () => {
+  setEnvFilesAsk(false);
   await f?.machineHub?.stop();
   const current = f;
   f = undefined as unknown as Fixture;
@@ -1384,6 +1386,7 @@ describe("missions (ADR 0029)", () => {
     });
 
     test("an env file always asks: no rule, kind or mode lets it through, its card offers no Aprovar sempre", async () => {
+      setEnvFilesAsk(true);
       const { view, main, prompt: ask } = await working();
       const prompt = (args: Record<string, unknown>) =>
         ask(main.taskId, { ...args, scope: { cwd: "/w/app", folders: ["/w/app"], home: "/w" } });
@@ -1444,6 +1447,38 @@ describe("missions (ADR 0029)", () => {
       expect(await prompt(bash("cat .env ~/.ssh/id_rsa"))).toMatchObject({ behavior: "deny", code: "secret" });
       expect(await prompt({ tool_name: "Read", input: { file_path: "/w/app/.env.example" } })).toEqual({
         behavior: "allow",
+      });
+    });
+
+    test("ENV_FILES_ASK off: an env file is refused at every setting, as upstream refused it", async () => {
+      const { view, main, prompt: ask } = await working();
+      const prompt = (args: Record<string, unknown>) =>
+        ask(main.taskId, { ...args, scope: { cwd: "/w/app", folders: ["/w/app"], home: "/w" } });
+      const bash = (command: string) => ({ tool_name: "Bash", input: { command } });
+      // A redirect is no read: upstream let it through with the mission's default setting, and so does this.
+      expect(await prompt(bash("echo A=1 > .env"))).toEqual({ behavior: "allow" });
+      const build = await prompt(bash("swift build"));
+      await decideCommand(md(), f.owner.id, f.org.id, view.id, build.request_id as string, "always");
+      await setCommandApproval(md(), f.owner.id, f.org.id, view.id, "never");
+      // Refused outright: no card, whatever the rule or the mission's "never ask" covers around it.
+      for (const args of [
+        bash("swift build --env-file .env"),
+        bash("cat .env"),
+        { tool_name: "Read", input: { file_path: "/w/app/.env.production" } },
+      ]) {
+        expect([args, await prompt(args)]).toEqual([
+          args,
+          expect.objectContaining({ behavior: "deny", code: "secret" }),
+        ]);
+      }
+      expect((await listMissionCommands(md(), f.owner.id, f.org.id, view.id)).commands).toHaveLength(1);
+      // As upstream had it: a name with no values is a plain read, a key is refused, a redirect is no read.
+      expect(await prompt({ tool_name: "Read", input: { file_path: "/w/app/.env.example" } })).toEqual({
+        behavior: "allow",
+      });
+      expect(await prompt({ tool_name: "Read", input: { file_path: "/w/.ssh/id_rsa" } })).toMatchObject({
+        behavior: "deny",
+        code: "secret",
       });
     });
 

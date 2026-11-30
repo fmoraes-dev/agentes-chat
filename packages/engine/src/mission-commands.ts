@@ -29,6 +29,7 @@ import { type Executor, rowsOf, schema, sql } from "@agenteschat/db";
 import { getAgent } from "./agents";
 import { addApprovalRules, COMMAND_RULE_TOOL, coveringRules, decidesAgentApprovals } from "./approval-rules";
 import { recordAudit } from "./audit";
+import { envFilesAsk } from "./env-files";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishMessageCreated, publishUserEvent } from "./events";
 import { cutText } from "./format";
@@ -362,15 +363,16 @@ export async function handlePermissionPrompt(
   const outbound = outboundCallProblem(tool, input);
   if (outbound) return deny(outbound.message, outbound.code);
   const scope = scopeOf(args.scope);
-  // Secrets, with any tool that reads: refused the same way (ADR 0053 §3).
-  if (secretRead(tool, input, scope ?? undefined)) return deny(secretRefusal(input), "secret");
+  // Secrets, with any tool that reads: refused the same way (ADR 0053 §3). With `ENV_FILES_ASK` off the env files are
+  // among them, as upstream had it (ADR 0173, addendum).
+  if (secretRead(tool, input, scope ?? undefined, !envFilesAsk())) return deny(secretRefusal(input), "secret");
   // Plain reads (`ls` of any folder, read-only git, a GET): allowed, nothing posted.
-  if (scope && readOnlyCall(tool, input, scope)) return allow();
+  if (scope && readOnlyCall(tool, input, scope, "work", !envFilesAsk())) return allow();
   if (mission.status !== "active" && mission.status !== "awaiting_close")
     return deny("The plan isn't approved yet: only read for now.", "plan");
   // An env file always asks (ADR 0173, addendum): no rule of the mission or the agent, no mode and no judge lets it
   // through, and its card offers no "Aprovar sempre" (no rules, no kind).
-  const env = envFileCall(tool, input, scope ?? undefined);
+  const env = envFilesAsk() && envFileCall(tool, input, scope ?? undefined);
   // "Aprovar sempre nesta missão" covers it.
   if (!env && allowedBy(await missionAllowRules(deps.db, mission.id), tool, input)) return allow();
   // "Aprovar sempre para o agente" covers its kind (never the deny list, a push, a secret or what code refuses).
@@ -478,7 +480,7 @@ export async function decideCommand(
     );
   }
   // An env file's card keeps nothing (`handlePermissionPrompt`): it asks again the next time.
-  if (decision === "always" && p.rules.length === 0) {
+  if (envFilesAsk() && decision === "always" && p.rules.length === 0) {
     throw new ConflictError("This command always asks", "approval.always_unavailable");
   }
   if (decision === "agent") {
@@ -651,8 +653,8 @@ export function runPermissionPrompt(
   const outbound = outboundCallProblem(tool, input);
   if (outbound) return deny(outbound.message, outbound.code);
   const scope = scopeOf(args.scope);
-  if (secretRead(tool, input, scope ?? undefined)) return deny(secretRefusal(input), "secret");
-  if (scope && readOnlyCall(tool, input, scope)) return allow();
+  if (secretRead(tool, input, scope ?? undefined, !envFilesAsk())) return deny(secretRefusal(input), "secret");
+  if (scope && readOnlyCall(tool, input, scope, "work", !envFilesAsk())) return allow();
   if (!opts.canRun && opts.filesOnly) {
     // Edits in its folders pass on the computer by themselves; with an agent that always asks, each comes here.
     if (opts.asksFirst && !commandCall(tool, input)) {
@@ -671,7 +673,7 @@ export function runPermissionPrompt(
   }
   // An env file asks a person every time, whatever the agent's level: nobody answers a card here, so the agent is
   // sent to the tools that open one (`read_file`, `write_file`, `run_code`: `asksAlways`).
-  if (envFileCall(tool, input, scope ?? undefined)) return deny(ENV_ASK_MESSAGE, "asks");
+  if (envFilesAsk() && envFileCall(tool, input, scope ?? undefined)) return deny(ENV_ASK_MESSAGE, "asks");
   const reason = badActorReason(tool, input, scope ?? NO_SCOPE);
   if (reason === null) {
     return opts.asksFirst
