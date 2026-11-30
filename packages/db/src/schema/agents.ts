@@ -474,13 +474,15 @@ export const organizationSettings = pgTable("organization_settings", {
    */
   approvalsLevel: text().$type<"always" | "risky" | "never">().notNull().default("risky"),
   /**
-   * Whether a project's env file asks a person every time (true) or is refused like a key (false) in this workspace
-   * (ADR 0173 addendum). Null follows the server's `ENV_FILES_ASK`; a value here wins over it, both ways.
+   * The workspace's switch for asking a person about a project's env file every time (true) instead of refusing it
+   * like a key (ADR 0173 addendum). Null (never touched) is off. It counts only while the server unlocks it
+   * (`ENV_FILES_ASK`); a stored true stays as it is while that is off and applies again when it is on.
    */
   envFilesAsk: boolean(),
   /**
-   * Whether an agent may ask to force-push its own branch (ADR 0024 addendum). Null follows the server's
-   * `FORCE_PUSH_ASK`; false turns it off here. True never reaches past a server that refuses it.
+   * The workspace's switch for letting an agent ask to force-push its own branch (ADR 0024 addendum). Null (never
+   * touched) is off. It counts only while the server unlocks it (`FORCE_PUSH_ASK`); a stored true stays as it is
+   * while that is off and applies again when it is on.
    */
   forcePushAsk: boolean(),
   /**

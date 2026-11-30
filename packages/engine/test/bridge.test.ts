@@ -9,6 +9,7 @@ import {
   type MachineHub,
   postPersonMessage,
   revokeRunToolTokens,
+  setEnvFilesAsk,
   setSensitiveOperations,
   startSessionTask,
   type ToolDefinition,
@@ -22,6 +23,7 @@ import { fakeGithub } from "./tool-fixtures";
 
 let f: Fixture;
 afterEach(async () => {
+  setEnvFilesAsk(false);
   await f?.machineHub?.stop();
   const current = f;
   f = undefined as unknown as Fixture;
@@ -376,7 +378,7 @@ describe("mission tools through the bridge", () => {
     expect((await outside[0]?.execute(npm, elsewhere))?.content).not.toContain("plan isn't approved");
   });
 
-  test("outside a mission an env file follows the workspace's choice over the server's", async () => {
+  test("outside a mission an env file asks only where the server unlocks it and the workspace turned it on", async () => {
     const { paired } = await proposed();
     const other = await runningRun();
     const elsewhere = {
@@ -395,10 +397,15 @@ describe("mission tools through the bridge", () => {
       JSON.parse(
         (await prompt?.execute({ tool_name: "Bash", input: { command: "cat .env" } }, elsewhere))?.content ?? "{}",
       ).code;
-    // Refused like a key, until the workspace asks: then the agent is sent to the tools whose call opens a card.
+    // Refused like a key until the server unlocks the switch and the workspace turns it on: then the agent is sent
+    // to the tools whose call opens a card.
+    expect(await code()).toBe("secret");
+    setEnvFilesAsk(true);
     expect(await code()).toBe("secret");
     await setSensitiveOperations(f.db, f.owner.id, f.org.id, { envFilesAsk: true });
     expect(await code()).toBe("asks");
+    await setSensitiveOperations(f.db, f.owner.id, f.org.id, { envFilesAsk: false });
+    expect(await code()).toBe("secret");
   });
 
   test("a mission task's token: its own tools (permission_prompt included), bound to that task and machine", async () => {

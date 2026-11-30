@@ -201,19 +201,25 @@ const IssuesView = z
   });
 
 const SensitiveChoice = z.object({
-  on: z.boolean().openapi({ description: "What the workspace gets: its own choice, else what the server says." }),
+  on: z.boolean().openapi({
+    description:
+      "What the workspace gets: the server unlocks the switch (`instance`) and the workspace turned it on (`own`).",
+  }),
   instance: z.boolean().openapi({
     description:
-      "What the server says (`ENV_FILES_ASK`, `FORCE_PUSH_ASK`). For force pushes it is a ceiling: false means off for every workspace, and the apps show the switch locked.",
+      "Whether the server unlocks the switch (`ENV_FILES_ASK`, `FORCE_PUSH_ASK`). False: it is off for every workspace and the apps show it off and disabled.",
   }),
-  own: z.boolean().nullable().openapi({ description: "The workspace's own choice; null follows the server." }),
+  own: z.boolean().nullable().openapi({
+    description:
+      "What is stored for the workspace; null (never touched) is off. It counts only while `instance` is true, and applies again when the server unlocks it.",
+  }),
 });
 
 const SensitiveOperationsView = z
   .object({
     envFiles: SensitiveChoice.openapi({
       description:
-        "A project's env file asks a person every time (on) or is refused like a key (off); the workspace's choice wins over the server's, both ways (ADR 0173 addendum).",
+        "A project's env file asks a person every time (on) or is refused like a key (off); only where the server unlocks it and the workspace turned it on (ADR 0173 addendum).",
     }),
     forcePush: SensitiveChoice.openapi({
       description:
@@ -845,15 +851,16 @@ export function managementRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/sensitive-operations",
       tags: ["Organization"],
       security,
-      summary: "Choose, for the workspace, whether env files and force pushes ask a person (owners and administrators)",
+      summary:
+        "Turn on or off, for the workspace, whether env files and force pushes ask a person (owners and administrators)",
       description:
-        "Names only what changes: `envFilesAsk` (true asks every time, false refuses like a key, null follows the server) and `forcePushAsk` (false turns it off here, null follows the server; true is 409 `approval.force_push_locked` while the server refuses force pushes). Audited as `organization.sensitive_operations`.",
+        "Names only what changes: `envFilesAsk` (true asks every time, false refuses like a key) and `forcePushAsk` (true lets an agent ask for a force push, false turns it off). Turning one on is 409 `approval.env_files_locked` or `approval.force_push_locked` while the server doesn't unlock it (`ENV_FILES_ASK`, `FORCE_PUSH_ASK`); turning one off is always allowed. Audited as `organization.sensitive_operations`.",
       request: {
         params: OrgParams,
         body: body(
           z.object({
-            envFilesAsk: z.boolean().nullable().optional(),
-            forcePushAsk: z.boolean().nullable().optional(),
+            envFilesAsk: z.boolean().optional(),
+            forcePushAsk: z.boolean().optional(),
           }),
         ),
       },

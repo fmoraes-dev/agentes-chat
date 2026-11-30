@@ -363,7 +363,7 @@ export async function handlePermissionPrompt(
   const outbound = outboundCallProblem(tool, input);
   if (outbound) return deny(outbound.message, outbound.code);
   const scope = scopeOf(args.scope);
-  // The workspace's own choice, else the server's `ENV_FILES_ASK`.
+  // Asks only where the server unlocks it (`ENV_FILES_ASK`) and the workspace turned its switch on.
   const envAsks = await envFilesAsk(deps.db, mission.orgId);
   // Secrets, with any tool that reads: refused the same way (ADR 0053 §3). With env files not asked for they are
   // among them, as upstream had it (ADR 0173, addendum).

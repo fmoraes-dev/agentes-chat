@@ -289,7 +289,8 @@ it, so it can ask instead of being refused. Keys, tokens, account folders and th
 settings (ADR 0053 §3); only the env files left that list (`envFileCall`, `isEnvFile` in `command-policy.ts`).
 
 **The switch.** `ENV_FILES_ASK` (`packages/config/src/schema.ts`, one per instance, read at boot by
-`applyBootSwitches` into `setEnvFilesAsk`, `packages/engine/src/env-files.ts`). **Off, the default**: the original
+`applyBootSwitches` into `setEnvFilesAsk`, `packages/engine/src/env-files.ts`) says whether the feature is available
+on this instance; the workspace's own switch is the gate (see "Per workspace" below). **Off, the default**: the original
 behavior, so an instance that sets nothing behaves as before this addendum: an env file is refused like a key, by
 `secretRead` with its fourth argument (`withEnv`) at the server's two prompt answers (`handlePermissionPrompt` in a
 mission, `runPermissionPrompt` outside one), and `read_file`, `write_file` and `run_code` never ask for it. **On**:
@@ -310,7 +311,7 @@ it to Claude Code's own `acceptEdits`), and the refusal's words no longer name `
 told about its computer follows the setting (`computerSentence`). One limit: a runner older than this change still
 refuses env files by its own deny rules, so with the setting on it asks nothing until it is updated.
 
-What follows is how it behaves with the setting on.
+What follows is how it behaves where the feature is on (the instance unlocks it and the workspace turned its switch on).
 
 1. **Always, with nothing to lift it.** A call that names an env file with values in it (`.env`, `.env.local`,
    `.env.production`…; never `.env.example`, `.sample`, `.template`, `.dist`, `.defaults`) asks a person each time, at
@@ -339,18 +340,36 @@ What follows is how it behaves with the setting on.
 Consequences: an agent that was refused now works with the file after a click, and a person who approves it lets the
 model read its values (they go to the provider like any tool output). That is the choice this addendum makes.
 
-**Per workspace.** The two settings above (`ENV_FILES_ASK`, and `FORCE_PUSH_ASK` of ADR 0024) are the instance's. A
-workspace's owners and administrators choose for their own in Settings › Aprovações, under the workspace's level: an
-"Arquivos .env: perguntar sempre" switch and a "Force push: perguntar sempre" one (`SensitiveOperationsRows`;
+**Per workspace: the switch is the gate, the variable only unlocks it.** The two settings above (`ENV_FILES_ASK`, and
+`FORCE_PUSH_ASK` of ADR 0024) say whether the feature is available on this instance. A workspace's owners and
+administrators decide for their own in Settings › Aprovações, under the workspace's level: an "Arquivos .env:
+perguntar sempre" switch and a "Force push: perguntar sempre" one (`SensitiveOperationsRows`;
 `PUT …/organizations/{orgId}/sensitive-operations`, `setSensitiveOperations` in `sensitive-operations.ts`, audited as
 `organization.sensitive_operations`). They are stored in `organization_settings.env_files_ask` and `force_push_ask`,
-both nullable: null follows the instance. For env files the workspace's choice wins over `ENV_FILES_ASK` in both
-directions (`envFilesAsk`); a force push has the instance as its ceiling, so it asks only when the instance allows it
-and the workspace hasn't turned it off (`forcePushAsk`), the server answers 409 `approval.force_push_locked` to a
-workspace that turns it on while the instance refuses, and the app shows that switch locked, off, with the reason.
+nullable booleans, and both behave the same way:
+
+- The effective value is the instance's unlock AND the workspace's switch (`envFilesAsk`, `forcePushAsk`). Null (a
+  workspace that never touched the switch) is off, the original behavior. Nothing follows the instance's value: an
+  instance that sets the variable to `true` makes the switch available, not on.
+- Variable off: the app shows the switch off and disabled with the reason, whatever is stored, and every decision
+  site acts as upstream. The stored value is not cleared on read and not shown; it applies again when the variable
+  comes back on, because the stored value is the switch. (Clearing it when the variable goes off would lose a choice
+  an administrator made on purpose; the audit log keeps who set it.)
+- Variable on: the switch is enabled and either value is possible. An administrator turns it on and off at any time,
+  the app sends an explicit boolean each time, and a turn-off takes effect for the next call.
+- The route answers 409 `approval.env_files_locked` or `approval.force_push_locked` to a request that turns a switch on
+  while the variable is off; turning one off is always allowed. A repeat of the stored value, or an off on a switch
+  never touched, changes and audits nothing.
+- A force push approved before the switch was turned off is not revoked, and doesn't need to be: the proxy reads the
+  switch at the push, so the approval is simply not read while it is off. It keeps its 15 minutes, and if the switch
+  is turned on again within them an unspent approval counts again.
+
 Every decision site (`handlePermissionPrompt`, `decideCommand`, `runPermissionPrompt`, the tools' `asksAlways`,
 `computerSentence`, the git tools and the proxy) reads the workspace's value instead of the process-wide one; the
-rules above, and the runner, are unchanged. The mobile app doesn't show the switches yet.
+rules above, and the runner, are unchanged. The help text says that off is the original rules, not a protection for
+secrets: with it off the file tools don't ask. The mobile app doesn't show the switches yet. An earlier draft of
+this addendum had the workspace's value override the instance's for env files (null followed it) and made
+`FORCE_PUSH_ASK` a ceiling the workspace could only turn off; the single rule above replaced both before release.
 
 **Migration and rollback.** Migration 0372 adds the two columns, nullable and with no default, so an instance that
 sets nothing and a workspace that chooses nothing behave as before, and an older build never names them. It does
