@@ -103,6 +103,7 @@ import {
   SURFACE_PREFIX,
   serverLending,
   setApprovalWording,
+  setEnvFilesAsk,
   setFontsDir,
   setMessageLinkBase,
   setPlacesUrl,
@@ -194,6 +195,8 @@ export function applyBootSwitches(config: Config) {
   // Where each workspace gets its own computer, the computers people bring are targets, never agents' homes.
   setWorkspaceComputers(config.MACHINE_PROVISIONING === "external");
   setWakeAtRunStart(config.WAKE_AT_RUN_START);
+  // An env file asks a person each time, or is refused as a key is (ADR 0173 addendum).
+  setEnvFilesAsk(config.ENV_FILES_ASK);
 }
 
 /**
