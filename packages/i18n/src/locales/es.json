@@ -4350,7 +4350,7 @@
     "ownAgents_other": "{{count}} agentes tienen su propia elección y no cambian.",
     "envFiles": {
       "label": "Archivos .env: preguntar siempre",
-      "help": "Un archivo .env de un proyecto pregunta a una persona cada vez, en lugar de rechazarse como una clave. Desactivado, los agentes no pueden leerlo ni escribirlo. Esta elección tiene prioridad sobre el valor predeterminado del servidor."
+      "help": "El archivo .env de un proyecto pregunta a una persona cada vez. Desactivado, valen las reglas originales: un comando que lo nombra se rechaza como una clave, y las herramientas de archivos no preguntan. Esta elección tiene prioridad sobre el valor predeterminado del servidor."
     },
     "forcePush": {
       "label": "Force push: preguntar siempre",

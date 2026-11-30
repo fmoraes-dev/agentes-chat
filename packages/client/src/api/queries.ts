@@ -4243,8 +4243,8 @@ export function useSetSensitiveOperations(orgId: string) {
         }),
       ],
     ),
-    onSuccess: (sensitiveOperations) =>
-      qc.setQueryData<OrgSettings>(keys.settings(orgId), (s) => (s ? { ...s, sensitiveOperations } : s)),
+    // Read the truth back once it settles: two switches tapped close together may answer out of order.
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.settings(orgId) }),
   });
 }
 

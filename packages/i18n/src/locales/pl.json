@@ -4518,7 +4518,7 @@
     "ownAgents_other": "{{count}} agenta ma własny wybór i się nie zmieni.",
     "envFiles": {
       "label": "Pliki .env: zawsze pytaj",
-      "help": "Plik .env projektu za każdym razem pyta osobę, zamiast być odrzucany jak klucz. Po wyłączeniu agenci nie mogą go ani czytać, ani zapisywać. Ten wybór ma pierwszeństwo przed ustawieniem domyślnym serwera."
+      "help": "Plik .env projektu za każdym razem pyta osobę. Po wyłączeniu obowiązują pierwotne reguły: polecenie, które go wymienia, jest odrzucane jak klucz, a narzędzia plikowe nie pytają. Ten wybór ma pierwszeństwo przed ustawieniem domyślnym serwera."
     },
     "forcePush": {
       "label": "Force push: zawsze pytaj",
