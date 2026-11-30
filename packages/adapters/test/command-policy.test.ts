@@ -11,6 +11,10 @@ import {
   DELETE_BRANCHES_POINTER,
   deniedInMissions,
   deniedMessage,
+  ENV_ASK_MESSAGE,
+  ENV_ASK_RULES,
+  envFileCall,
+  envInCode,
   forbiddenReason,
   type GitPush,
   githubRepo,
@@ -20,6 +24,7 @@ import {
   homeSecretBashRules,
   INLINE_CODE_DENY_RULES,
   inlineCode,
+  isEnvFile,
   isProxyUrl,
   localVerdict,
   loneMerge,
@@ -392,14 +397,11 @@ describe("secrets are refused to every read tool", () => {
   test("Read, Glob, Grep and shell commands", () => {
     expect(secretRead("Read", { file_path: "/Users/w/.ssh/id_ed25519" }, scope)).toBe(true);
     expect(secretRead("Read", { file_path: "~/.aws/credentials" }, scope)).toBe(true);
-    expect(secretRead("Read", { file_path: ".env.local" }, scope)).toBe(true);
     expect(secretRead("Glob", { pattern: "~/.ssh/*" }, scope)).toBe(true);
     expect(secretRead("Glob", { pattern: "**/*.pem" }, scope)).toBe(true);
     expect(secretRead("Glob", { pattern: "*", path: "/Users/w/.gnupg" }, scope)).toBe(true);
     expect(secretRead("Grep", { pattern: "BEGIN", path: "/Users/w/.ssh" }, scope)).toBe(true);
-    expect(secretRead("Grep", { pattern: "KEY", glob: "**/.env" }, scope)).toBe(true);
     expect(secretRead("Bash", { command: "cat ~/.ssh/id_rsa" }, scope)).toBe(true);
-    expect(secretRead("Bash", { command: "head < .env" }, scope)).toBe(true);
     expect(secretRead("Bash", { command: "ls -la ~/.agentes-runner" }, scope)).toBe(true);
     expect(secretRead("Bash", { command: "cat $(echo ~/.netrc)" })).toBe(true);
     // The server's own computer's token, beside the install's .env, where a Mac's agents work too.
@@ -435,7 +437,6 @@ describe("secrets are refused to every read tool", () => {
       ".npmrc",
       "credentials.json",
       ".gcloud/key.json",
-      ".env.production",
       ".pgpass",
       "id_rsa",
       ".claude/.credentials.json",
@@ -450,6 +451,80 @@ describe("secrets are refused to every read tool", () => {
     }
     expect(denied("repos/acme/app/.env.example")).toBe(false);
     expect(denied("repos/acme/app/src/credentials.ts")).toBe(false);
+    // An env file is no refusal, for either: Claude Code's own Read asks, and the server's check names it.
+    expect(denied("repos/acme/app/.env.production")).toBe(false);
+    expect(denied("~/.env")).toBe(false);
+    expect(secretRead("Read", { file_path: "/w/dev/repos/acme/app/.env.production" }, scope)).toBe(false);
+  });
+
+  test("an env file is asked about, never refused and never a plain read (ADR 0173 addendum)", () => {
+    const asks = (tool: string, input: Record<string, unknown>) => ({
+      secret: secretRead(tool, input, scope),
+      env: envFileCall(tool, input, scope),
+      plain: readOnlyCall(tool, input, scope),
+    });
+    const only = { secret: false, env: true, plain: false };
+    expect(asks("Read", { file_path: ".env.local" })).toEqual(only);
+    expect(asks("Read", { file_path: "/w/dev/repos/acme/app/.env.production" })).toEqual(only);
+    expect(asks("Grep", { pattern: "KEY", glob: "**/.env" })).toEqual(only);
+    expect(asks("Bash", { command: "head < .env" })).toEqual(only);
+    expect(asks("Bash", { command: "cat api/.env && ls" })).toEqual(only);
+    expect(asks("Bash", { command: "cat ../.env" })).toEqual(only);
+    // The edit tools name one too; a key or a token stays refused, as before.
+    expect(asks("Edit", { file_path: "/w/dev/repos/acme/app/.env" })).toEqual(only);
+    expect(asks("Write", { file_path: ".env.local" }).env).toBe(true);
+    expect(asks("Edit", { file_path: "src/app.ts" }).env).toBe(false);
+    // Names that hold no values, and other tools' input, are not env files.
+    for (const file of [".env.example", ".env.sample", ".env.template", ".env.dist", ".env.defaults", "src/env.ts"]) {
+      expect([file, envFileCall("Read", { file_path: file }, scope)]).toEqual([file, false]);
+    }
+    expect(envFileCall("Bash", { command: "cp .env.example .env.sample" }, scope)).toBe(false);
+    expect(envFileCall("Bash", { command: "echo $NODE_ENV" }, scope)).toBe(false);
+    expect(envFileCall("WebFetch", { url: "https://x.test/.env" }, scope)).toBe(false);
+    // Next to a key, the call is still refused outright.
+    expect(secretRead("Bash", { command: "cat .env ~/.ssh/id_rsa" }, scope)).toBe(true);
+    expect(isEnvFile("api/.env")).toBe(true);
+    expect(isEnvFile("C:\\work\\.env.local")).toBe(true);
+    expect(isEnvFile(".env.example")).toBe(false);
+    expect(isEnvFile("src/.environment")).toBe(false);
+    // Nothing for the computer to decide alone: the server asks (a work turn), or it is a read-only turn.
+    expect(localVerdict("Read", { file_path: ".env" }, scope, "work")).toBeNull();
+    expect(localVerdict("Bash", { command: "cat .env" }, scope, "work")).toBeNull();
+    expect(localVerdict("Read", { file_path: ".env" }, scope, "plan")?.behavior).toBe("deny");
+    // Claude Code's own tools reach that prompt through ask rules: read and edit, home and project.
+    expect(ENV_ASK_RULES).toEqual(expect.arrayContaining(["Read(**/.env)", "Edit(**/.env.local)", "Read(~/.env)"]));
+    expect(ENV_ASK_RULES.some((r) => r.includes(".env.example"))).toBe(false);
+    // "Aprovar sempre" has no kind for it, even held.
+    expect(commandKind("cat .env")).toBeNull();
+    expect(commandKind("cat .env", true)).toBeNull();
+    expect(commandKind("npm test")).toBe("npm test");
+    // The judge never approves it alone either.
+    expect(forbiddenReason("Read", { file_path: ".env" }, scope)).toBe("it touches secrets");
+    expect(forbiddenReason("Edit", { file_path: ".env" }, scope)).toBe("it touches secrets");
+    expect(ENV_ASK_MESSAGE).toContain("a person approves it first");
+  });
+
+  test("a run_code script is read for an env file by its name: bash as a command, Python and JavaScript as a name", () => {
+    for (const [code, language] of [
+      ["source .env && npm start", "bash"],
+      ["cat api/.env.local", "bash"],
+      ['from dotenv import dotenv_values\nprint(dotenv_values(".env"))', "python"],
+      ['open("./api/.env.production").read()', "python"],
+      ["require('fs').readFileSync('.env', 'utf8')", "node"],
+      ["const p = path.join(dir, '.env')", "node"],
+    ] as const) {
+      expect([code, envInCode(code, language)]).toEqual([code, true]);
+    }
+    for (const [code, language] of [
+      ["cp .env.example .env.sample", "bash"],
+      ["npm test", "bash"],
+      ['print(os.environ["HOME"])', "python"],
+      ['open(".env.example").read()', "python"],
+      ["console.log(process.env.NODE_ENV, process.env['X'])", "node"],
+      ["const dotenv = require('dotenv'); dotenv.config()", "node"],
+    ] as const) {
+      expect([code, envInCode(code, language)]).toEqual([code, false]);
+    }
   });
 
   test("AI sign-ins are secrets wherever the runner keeps them: its real home, account files, their variables", () => {

@@ -10,6 +10,8 @@ import {
   ASK_IN_CHAT,
   type CommandProfile,
   type CommandScope,
+  ENV_ASK_RULES,
+  envFileCall,
   inBrowserProfile,
   insideFolders,
   localVerdict,
@@ -106,9 +108,12 @@ const IMAGE_TYPES: Record<string, string> = {
   ".webp": "image/webp",
 };
 const VCS_FOLDERS = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"];
-/** What a search skips besides the agent's own secret files: the turn's rules can't refuse a folder-wide Grep. */
+/**
+ * What a search skips besides the agent's own secret files: the turn's rules can't refuse a folder-wide Grep. The env
+ * files too: a search is no card, and a person is asked about each one by name (`ENV_ASK_RULES`).
+ */
 const GREP_SECRET_GLOBS = [
-  ...SECRET_READ_DENY_RULES.flatMap((r) => /^Read\((\*\*\/.+)\)$/.exec(r)?.[1] ?? []),
+  ...[...SECRET_READ_DENY_RULES, ...ENV_ASK_RULES].flatMap((r) => /^Read\((\*\*\/.+)\)$/.exec(r)?.[1] ?? []),
   "**/.agentes/browser/**",
 ];
 
@@ -732,6 +737,9 @@ export class DelegatedTools {
   private allowedHere(s: Session, scope: CommandScope, tool: string, input: Record<string, unknown>) {
     // An agent that always asks: nothing but a read (`localVerdict`) is allowed here.
     if (s.scope.asks === "always") return false;
+    // An env file is asked about each time: the turn's `ask` rules name `Read(...)` and `Edit(...)`, which this gate
+    // doesn't read, so the same call is checked here (`envFileCall`).
+    if (envFileCall(tool, input, scope)) return false;
     if (tool === "Edit" || tool === "Write") {
       return s.scope.profile === "work" && insideFolders(scope, String(input.file_path));
     }

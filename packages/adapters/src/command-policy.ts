@@ -431,7 +431,11 @@ const SECRET_SIGN_IN_FILES = [
   "accounts/*/*/provider.json",
   "accounts/*/*/token.json",
 ] as const;
-/** Env files with values in them; `.env.example` and the like hold none (`SECRET_PATH` refuses every other `.env.*`). */
+/**
+ * Env files with values in them; `.env.example` and the like hold none (`SECRET_PATH` and `ENV_PATH` take every other
+ * `.env.*`). Unlike keys and tokens they are a project's own files, so a call that touches one asks a person each time
+ * (`envFileCall`, ADR 0173 addendum) instead of being refused.
+ */
 const SECRET_ENV_FILES = [
   ".env",
   ".env.local",
@@ -466,26 +470,38 @@ const SYSTEM_SECRETS = [
   "^/(var/)?run/secrets(/|$)",
 ] as const;
 
+/** An env file's name, not `.env.example` and the like, which hold no values; `end`: what ends a name. */
+const envFile = (end: string) => `\\.env(\\.(?!(example|sample|template|dist|defaults)${end})[\\w.-]+)?`;
+const ENV_FILE = envFile("$");
+
 /**
- * Secrets a read never gets: keys, tokens, env files (not their `.env.example`
- * and the like, which hold none), the runner's own home. A key's name is its last part (`[^/]*\.pem`): `.*` would
- * scan from every `/` of a long word to its end.
+ * Secrets a read never gets: keys, tokens, the runner's own home. A key's name is its last part (`[^/]*\.pem`): `.*`
+ * would scan from every `/` of a long word to its end. `env`: with the env files too. Those are never a plain read
+ * (`SECRET_PATH`), but only the list without them is refused outright (`HARD_SECRET_PATH`).
  */
-const SECRET_PATH = new RegExp(
-  `(^|/)(${SECRET_DIRS.map(escapeRe).join("|")})(/|$)|^~/(${HOME_SECRETS.map(escapeRe).join("|")})(/|$)|(^|/)(${SECRET_FILES.map(escapeRe).join("|")}|\\.env(\\.(?!(example|sample|template|dist|defaults)$)[\\w.-]+)?|id_[a-z0-9]+(\\.pub)?|[^/]*\\.pem|[^/]*\\.key)$|(^|/)(${SECRET_SIGN_IN_FILES.map((f) => escapeRe(f).replaceAll("\\*", "[^/]+")).join("|")})$|${SYSTEM_SECRETS.join("|")}`,
-  "i",
-);
+const secretPattern = (env: boolean) =>
+  new RegExp(
+    `(^|/)(${SECRET_DIRS.map(escapeRe).join("|")})(/|$)|^~/(${HOME_SECRETS.map(escapeRe).join("|")})(/|$)|(^|/)(${SECRET_FILES.map(escapeRe).join("|")}|${env ? `${ENV_FILE}|` : ""}id_[a-z0-9]+(\\.pub)?|[^/]*\\.pem|[^/]*\\.key)$|(^|/)(${SECRET_SIGN_IN_FILES.map((f) => escapeRe(f).replaceAll("\\*", "[^/]+")).join("|")})$|${SYSTEM_SECRETS.join("|")}`,
+    "i",
+  );
+const SECRET_PATH = secretPattern(true);
+/** The secrets a call is refused for outright: `SECRET_PATH` without the env files. */
+const HARD_SECRET_PATH = secretPattern(false);
+const ENV_PATH = new RegExp(`(^|/)${ENV_FILE}$`, "i");
 
 /** Whether a path, as written or relative to a folder, is one of those. */
 export const isSecretRead = (p: string) => SECRET_PATH.test(p);
 
-function secretPath(scope: CommandScope, p: string) {
+/** Whether a path is an env file with values in it, as written (either separator). */
+export const isEnvFile = (p: string) => ENV_PATH.test(p.replaceAll("\\", "/"));
+
+function secretPath(scope: CommandScope, p: string, re: RegExp = SECRET_PATH) {
   const r = resolveIn(scope, p);
   const home = scope.home;
   return (
     r === null ||
-    SECRET_PATH.test(r) ||
-    SECRET_PATH.test(p) ||
+    re.test(r) ||
+    re.test(p) ||
     (home !== undefined && HOME_SECRETS.some((d) => under(r, absoluteIn(scope, path.join(home, d))))) ||
     (scope.runnerHome !== undefined && under(r, absoluteIn(scope, scope.runnerHome)))
   );
@@ -510,11 +526,21 @@ const bareWord = (w: string) => {
  * A path or pattern names a secret (resolved in the scope when there is one, if it can leave the folder it
  * runs in; a bare one is tested as written).
  */
-const namesSecret = (p: string, scope?: CommandScope) =>
+const namesSecret = (p: string, scope?: CommandScope, re: RegExp = SECRET_PATH) =>
   pathsOf(p).some(
     (q) =>
-      SECRET_PATH.test(q) ||
-      (scope !== undefined && (absolutePath(q) || q.startsWith("~") || q.includes("..")) && secretPath(scope, q)),
+      re.test(q) ||
+      (scope !== undefined && (absolutePath(q) || q.startsWith("~") || q.includes("..")) && secretPath(scope, q, re)),
+  );
+
+/** A path or pattern names an env file, as `namesSecret` reads one (a path that can't be resolved names none). */
+const namesEnv = (p: string, scope?: CommandScope) =>
+  pathsOf(p).some(
+    (q) =>
+      ENV_PATH.test(q) ||
+      (scope !== undefined &&
+        (absolutePath(q) || q.startsWith("~") || q.includes("..")) &&
+        ENV_PATH.test(resolveIn(scope, q) ?? "")),
   );
 
 /** Names a wildcard may stand for in a secret's path (`~/.s?h`, `id_*`, `.env*`): the secret folders' and files' own. */
@@ -595,37 +621,62 @@ const FILE_READ_TOOLS: Record<string, readonly string[]> = {
   NotebookRead: ["notebook_path"],
 };
 
+/** Claude Code's own tools that write a file, and the argument that says where (`envFileCall` reads these too). */
+const FILE_WRITE_TOOL_PATHS: Record<string, readonly string[]> = {
+  Edit: ["file_path"],
+  Write: ["file_path"],
+  MultiEdit: ["file_path"],
+  NotebookEdit: ["notebook_path"],
+};
+
 /**
- * A call that reads a secret (keys, tokens, env files, the runner's own home),
+ * A call that reads a secret (keys, tokens, the runner's own home; env files are `envFileCall`'s),
  * with any tool that reads: Read, Glob, Grep (by path, glob or pattern) and
  * shell commands (any word naming one, or a file read with `<`). Refused at
  * once on every path (ADR 0053 §3); a person never sees it as a card.
  */
-export function secretRead(
+export const secretRead = (toolName: string, input: Record<string, unknown> | null | undefined, scope?: CommandScope) =>
+  callNames("secret", toolName, input, scope);
+
+/**
+ * A call that names an env file with values in it (`.env`, `.env.local`, not `.env.example`), read the way
+ * `secretRead` reads a secret, with any tool: its own, Edit and Write included. A person is asked each time, with no
+ * "Aprovar sempre" and no level that lifts it (ADR 0173, addendum).
+ */
+export const envFileCall = (
+  toolName: string,
+  input: Record<string, unknown> | null | undefined,
+  scope?: CommandScope,
+) => callNames("env", toolName, input, scope);
+
+/** Whether a read tool's path or a command's word names what `which` stands for (see `secretRead`, `envFileCall`). */
+function callNames(
+  which: "secret" | "env",
   toolName: string,
   input: Record<string, unknown> | null | undefined,
   scope?: CommandScope,
 ): boolean {
+  const names = (p: string) => (which === "env" ? namesEnv(p, scope) : namesSecret(p, scope, HARD_SECRET_PATH));
   const i = input ?? {};
-  const keys = Object.hasOwn(FILE_READ_TOOLS, toolName) ? FILE_READ_TOOLS[toolName] : undefined;
-  if (keys) return keys.some((k) => typeof i[k] === "string" && namesSecret(i[k] as string, scope));
+  const own = Object.hasOwn(FILE_READ_TOOLS, toolName) ? FILE_READ_TOOLS[toolName] : undefined;
+  const edited = Object.hasOwn(FILE_WRITE_TOOL_PATHS, toolName) ? FILE_WRITE_TOOL_PATHS[toolName] : undefined;
+  const keys = own ?? (which === "env" ? edited : undefined);
+  if (keys) return keys.some((k) => typeof i[k] === "string" && names(i[k] as string));
   const call = commandCall(toolName, i);
   if (call === null) return false;
   // PowerShell's text as `badActorReason` reads it: its backslash separates a path (`.\.env`), it escapes nothing.
   const command = call.powershell ? windowsText("powershell", call.command) : call.command;
-  if (SECRET_VARIABLE.test(command)) return true;
+  if (which === "secret" && SECRET_VARIABLE.test(command)) return true;
   const cmds = simpleCommands(command);
   if (cmds) {
     return cmds.some(
-      (s) =>
-        s.argv.slice(1).some((a, n) => !sshKeyArg(s.argv, n + 1) && namesSecret(a, scope)) ||
-        s.reads.some((r) => namesSecret(r, scope)),
+      (s) => s.argv.slice(1).some((a, n) => !sshKeyArg(s.argv, n + 1) && names(a)) || s.reads.some((r) => names(r)),
     );
   }
-  // Not plainly readable: any word that names a secret.
+  // Not plainly readable: any word that names one.
   return commandParts(command).some((part) => {
     const words = part.split(" ");
-    return words.slice(1).some((w, n) => !sshKeyArg(words, n + 1) && namesSecret(bareWord(w), scope));
+    return words.slice(1).some((w, n) => !sshKeyArg(words, n + 1) && names(bareWord(w)));
   });
 }
 
@@ -1080,7 +1131,7 @@ export function readOnlyCall(
   profile: CommandProfile = "work",
 ) {
   const i = input ?? {};
-  if (READ_TOOLS.has(toolName)) return !secretRead(toolName, i, scope);
+  if (READ_TOOLS.has(toolName)) return !secretRead(toolName, i, scope) && !envFileCall(toolName, i, scope);
   if (toolName !== "Bash") return false;
   const command = typeof i.command === "string" ? i.command : "";
   if (!command.trim() || command.length > 2000) return false;
@@ -1224,17 +1275,13 @@ export const SECRET_BASH_DENY_RULES: readonly string[] = [
 
 /**
  * The same secrets for Claude Code's own read tools (Read, and best effort Glob and Grep), from the
- * lists `SECRET_PATH` is built from: in the home folder and anywhere under the turn's folder. Its rules
- * can't say "every `.env.*` but the example", so the env files are the usual names.
+ * lists `SECRET_PATH` is built from: in the home folder and anywhere under the turn's folder.
  */
 export const SECRET_READ_DENY_RULES: readonly string[] = [
   ...SECRET_DIRS.flatMap((p) => [`Read(~/${p}/**)`, `Read(**/${p}/**)`]),
   ...HOME_SECRETS.flatMap((p) => [`Read(~/${p})`, `Read(~/${p}/**)`]),
   "Read(~/Library/Keychains/**)",
-  ...[...SECRET_FILES, ...SECRET_ENV_FILES, ...SECRET_KEY_FILES, ...SECRET_SIGN_IN_FILES].flatMap((p) => [
-    `Read(~/${p})`,
-    `Read(**/${p})`,
-  ]),
+  ...[...SECRET_FILES, ...SECRET_KEY_FILES, ...SECRET_SIGN_IN_FILES].flatMap((p) => [`Read(~/${p})`, `Read(**/${p})`]),
 ];
 
 /**
@@ -1242,6 +1289,16 @@ export const SECRET_READ_DENY_RULES: readonly string[] = [
  * settings rule allows it: Claude Code reads `~` in a Read rule, not inside a command.
  */
 export const homeSecretBashRules = (home: string) => HOME_SECRETS.map((p) => `Bash(*${path.join(home, p)}*)`);
+
+/**
+ * The env files for Claude Code's own read and edit tools, as `ask` rules (they outrank allow rules and
+ * `acceptEdits`, and unlike deny rules they reach our prompt tool): the server asks a person each time
+ * (`envFileCall`). Its rules can't say "every `.env.*` but the example", so the env files are the usual names; the
+ * server's own check reads any.
+ */
+export const ENV_ASK_RULES: readonly string[] = SECRET_ENV_FILES.flatMap((p) =>
+  ["Read", "Edit"].flatMap((tool) => [`${tool}(~/${p})`, `${tool}(**/${p})`]),
+);
 
 /** Global options of git before its subcommand that take a value (`git -C <dir> push`, `git -c k=v push`). */
 const GIT_GLOBAL_VALUE = new Set([
@@ -2061,7 +2118,7 @@ export const unaskedMessage = (message: string) => {
 
 /** Told to the agent when a call reads a secret. */
 export const SECRET_MESSAGE =
-  "Agents never read secrets (keys, tokens, credentials, .env files). Do the work without them; if a search pattern only looks like one, search another way.";
+  "Agents never read secrets (keys, tokens, credentials). Do the work without them; if a search pattern only looks like one, search another way.";
 /**
  * A file Claude Code saved a tool's too-large output to (`<config>/projects/<cwd>/<session>/tool-results/…`), in a
  * sign-in's folder no tool of a turn reads.
@@ -2075,6 +2132,27 @@ const namesToolOutput = (input: Record<string, unknown> | null | undefined) =>
 /** A secret read's refusal, said plainly for a tool's saved output. */
 export const secretRefusal = (input: Record<string, unknown> | null | undefined) =>
   namesToolOutput(input) ? TOOL_OUTPUT_MESSAGE : SECRET_MESSAGE;
+
+/**
+ * Told to an agent whose own tool touched an env file where nobody can answer a card (a run outside a mission): the
+ * person decides each time, through the agent's own file tools and `run_code`, whose call opens the card.
+ */
+export const ENV_ASK_MESSAGE = approvalMessage(
+  "This touches an env file",
+  "To ask them, make the same change with read_file or write_file, or run the same command with run_code: each waits for their decision in the chat, every time.",
+);
+
+/**
+ * Whether the text of a `run_code` script names an env file, for the card that asks first. A shell script is read as a
+ * brain's command is (`envFileCall`); Python and JavaScript are read by the file's name written out, quoted or after a
+ * path (`open(".env")`, `dotenv_values("./api/.env.local")`). shortcut: a name built at run time (`".en" + "v"`) isn't
+ * seen, which only a person reading the script catches; the card asks about what the agent said it runs.
+ */
+export function envInCode(code: string, language: string): boolean {
+  if (language === "bash") return envFileCall("Bash", { command: code });
+  return new RegExp(`(^|[\\s"'\`/=(\\[,:])${envFile("(?![\\w.-])")}(?![\\w.-])`, "im").test(code);
+}
+
 /** Told to the agent when a plan turn wants more than reading. */
 export const PLAN_MESSAGE =
   "This turn may only read: no edits, no commands that change anything, no web. Report what you would do instead.";
@@ -2246,7 +2324,7 @@ export function forbiddenReason(
   input: Record<string, unknown> | null | undefined,
   scope: CommandScope,
 ): string | null {
-  if (secretRead(toolName, input, scope)) return "it touches secrets";
+  if (secretRead(toolName, input, scope) || envFileCall(toolName, input, scope)) return "it touches secrets";
   // An edit asked for is outside what the turn may write by itself (its folders): only there, or /tmp.
   const edited = FILE_WRITE_TOOLS.has(toolName)
     ? [input?.file_path, input?.notebook_path].find((v): v is string => typeof v === "string")
@@ -3511,7 +3589,13 @@ export function commandKind(command: string, held = false): string | null {
     return null;
   if (SYSTEM.has(program) || REMOTE.has(program) || INTERPRETERS.has(program) || WRITERS.has(program)) return null;
   const input = { command };
-  if (secretRead("Bash", input) || inlineCode(s.argv) || outboundCallProblem("Bash", input)) return null;
+  if (
+    secretRead("Bash", input) ||
+    envFileCall("Bash", input) ||
+    inlineCode(s.argv) ||
+    outboundCallProblem("Bash", input)
+  )
+    return null;
   const denied = deniedMessage("Bash", input);
   if (denied === SECRET_MESSAGE || (!held && (denied || gitPushes(command)?.length !== 0))) return null;
   // curl and wget only ask when they send or save: their kind would cover every upload.
