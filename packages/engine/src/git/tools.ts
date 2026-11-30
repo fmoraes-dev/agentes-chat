@@ -630,18 +630,23 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
               const deleted: string[] = [];
               const missed: string[] = [];
               // The branch trail (`branchTrail`) ends with the branch: one made again later isn't this agent's.
-              const ended = (branch: string) =>
+              const ended = (branch: string, settled = false) =>
                 recordAudit(c.db, {
                   orgId: c.orgId,
                   actor: { type: "agent", id: c.agentId },
                   action: BRANCH_DELETE_AUDIT,
                   target: { type: "git_repo", id: repo.name },
-                  details: { connectionId: connection.id, deleted: [`refs/heads/${branch}`] },
+                  details: {
+                    connectionId: connection.id,
+                    deleted: [`refs/heads/${branch}`],
+                    ...(settled ? { settled } : {}),
+                  },
                 });
               // One at a time: parallel ref updates in one repository may conflict on the host.
               for (const branch of strings(input.branches)) {
                 // Written before the host is asked, and no record means no delete: a name must never outlive its
-                // branch in the trail. A delete the host then refuses leaves the trail ended, the safe side.
+                // branch in the trail. Once the host has answered, a second entry says the deletion is over: until
+                // it is written (it failed, or the delete is still running) no creation of that name counts.
                 if (
                   await ended(branch).then(
                     () => false,
@@ -652,11 +657,9 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
                   continue;
                 }
                 const status = await remove(at, token, repo.path, branch);
-                if (status !== null && status >= 200 && status < 300) {
-                  deleted.push(branch);
-                  // Again once it is gone: a creation that began in between is stale too (best effort, the first stands).
-                  await ended(branch).catch(() => undefined);
-                } else missed.push(`${branch} (${status ? `${host.label} answered ${status}` : "no answer"})`);
+                if (status !== null && status >= 200 && status < 300) deleted.push(branch);
+                else missed.push(`${branch} (${status ? `${host.label} answered ${status}` : "no answer"})`);
+                await ended(branch, true).catch(() => undefined);
               }
               const lines = [
                 ...(deleted.length > 0 ? [`Deleted on ${host.label}: ${deleted.join(", ")}.`] : []),

@@ -1,4 +1,17 @@
-import { and, type Database, desc, type Executor, eq, gt, gte, inArray, ne, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  type Database,
+  desc,
+  type Executor,
+  eq,
+  gt,
+  gte,
+  inArray,
+  ne,
+  type SQL,
+  schema,
+  sql,
+} from "@agenteschat/db";
 import { RULE_REMOVED_AUDIT } from "../approval-rules";
 import { recordAudit } from "../audit";
 import { connectorScope } from "../connectors/catalog";
@@ -248,27 +261,34 @@ export async function claimForcePush(
   });
 }
 
-/** The audit entry that ends a branch's trail: written before the host is asked to delete (`delete_branches`). */
+/**
+ * The audit entry that ends a branch's trail (`delete_branches`): one `begin` entry before the host is asked to
+ * delete, one `settled` entry after its answer, whichever it was.
+ */
 export const BRANCH_DELETE_AUDIT = "git.branch_delete";
 
-/** How many deletions of the branch our tools recorded in the repository: the generation its trail is read at. */
+/**
+ * How many `begin` (or `settled`) entries our deletions of the branch wrote in the repository, as a scalar subquery so
+ * a reader can compare them to other rows in the same statement.
+ */
+const deletionRows = (at: { orgId: string; connectionId: string; repo: string }, ref: string, settled: boolean) => {
+  const mine = JSON.stringify({ connectionId: at.connectionId, deleted: [ref] });
+  return sql`(select count(*)::int from audit_log d where d.org_id = ${at.orgId} and d.action = ${BRANCH_DELETE_AUDIT}
+    and d.target_id = ${at.repo} and d.details @> ${mine}::jsonb
+    and ${settled ? sql`d.details @> '{"settled":true}'::jsonb` : sql`not d.details @> '{"settled":true}'::jsonb`})`;
+};
+
+/** The branch's generation: how many deletions of it began. A creation is stamped with it before its push goes up. */
 export async function deletionCount(
   db: Executor,
   at: { orgId: string; connectionId: string; repo: string },
   ref: string,
 ): Promise<number> {
   const [row] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(auditLog)
-    .where(
-      and(
-        eq(auditLog.orgId, at.orgId),
-        eq(auditLog.action, BRANCH_DELETE_AUDIT),
-        eq(auditLog.targetId, at.repo),
-        sql`${auditLog.details} @> ${JSON.stringify({ connectionId: at.connectionId, deleted: [ref] })}::jsonb`,
-      ),
-    );
-  return row?.n ?? 0;
+    .select({ n: deletionRows(at, ref, false) })
+    .from(schema.organizations)
+    .where(eq(schema.organizations.id, at.orgId));
+  return Number(row?.n ?? 0);
 }
 
 /**
@@ -284,16 +304,17 @@ export async function branchTrail(
   at: { orgId: string; connectionId: string; repo: string },
   ref: string,
 ): Promise<{ creatorId: string | null; lastId: string | null; tip: string | null }> {
-  const latest = async (contains: Record<string, unknown>, action = "git.push") => {
+  const latest = async (contains: Record<string, unknown>, also?: SQL) => {
     const [row] = await db
       .select({ actorId: auditLog.actorId, details: auditLog.details, at: auditLog.createdAt })
       .from(auditLog)
       .where(
         and(
           eq(auditLog.orgId, at.orgId),
-          eq(auditLog.action, action),
+          eq(auditLog.action, "git.push"),
           eq(auditLog.targetId, at.repo),
           sql`${auditLog.details} @> ${JSON.stringify({ connectionId: at.connectionId, ...contains })}::jsonb`,
+          also,
         ),
       )
       .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
@@ -301,10 +322,15 @@ export async function branchTrail(
     return row;
   };
   // A deletion through our tools ends what it created: a branch of that name that comes back later was not made by
-  // it. Only a creation read at the current generation counts (`gens`, the deletions counted when its push began),
-  // so a creation that lands late, after a deletion, never outranks it.
-  const gen = await deletionCount(db, at, ref);
-  const alive = await latest({ created: [ref], ...(gen > 0 ? { gens: { [ref]: gen } } : {}) });
+  // it. Only a creation stamped with the current generation counts (`gens`: the deletions begun when its push began),
+  // so one that lands late, after a deletion, never outranks it; and none counts while a deletion has begun and not
+  // settled (its settling entry failed, or it is still running): the host may have taken the branch since. Counts and
+  // creation are read in one statement, so no deletion can slip between them.
+  const alive = await latest(
+    { created: [ref] },
+    sql`coalesce((${auditLog.details} #>> array['gens', ${ref}::text])::int, 0) = ${deletionRows(at, ref, false)}
+      and ${deletionRows(at, ref, false)} = ${deletionRows(at, ref, true)}`,
+  );
   const last = await latest({ landed: [ref] });
   // Any later push the proxy let through there counts, landed or not (a push read with no pattern on, an answer too
   // long to read): an outcome it doesn't know is not "nothing changed".

@@ -1757,6 +1757,25 @@ describe("branches an agent created under FORCE_PUSH_BRANCHES", () => {
     expect(answered(await ask()).isError).toBe(true);
   });
 
+  test("a deletion that never settles keeps every creation of that name out: the host may have taken it since", async () => {
+    const { w, t, base, work, push, ask } = await rigged();
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    await f.db.execute(sql`
+      create function refuse_settled() returns trigger language plpgsql as
+      $$ begin if new.action = 'git.branch_delete' and new.details->>'settled' = 'true' then raise exception 'audit down'; end if; return new; end $$`);
+    await f.db.execute(
+      sql`create trigger refuse_settled before insert on audit_log for each row execute function refuse_settled()`,
+    );
+    const gone = asked(await t.invoke("delete_branches", { repo: "acme/app", branches: ["feature/x"], why: WHY }));
+    await t.decide(gone.id);
+    // The host deleted it; only the closing entry was lost.
+    expect((await t.runApproved(gone.id)).isError).toBeUndefined();
+    expect(deletes(w)).toEqual(["git/refs/heads/feature/x"]);
+    // Made again through the proxy, at the current generation: still not the agent's, since the deletion is open.
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    expect(answered(await ask()).isError).toBe(true);
+  });
+
   test("a creation that lands after a deletion never outranks it; one begun after it does", async () => {
     const { w, t, base, work, push, ask, created: wrote } = await rigged();
     expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
