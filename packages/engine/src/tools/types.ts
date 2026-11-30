@@ -191,7 +191,7 @@ export interface ToolDefinition {
    * and any saved rule: it is never lifted at "Nunca perguntar", never covered by "Aprovar sempre" or a routine's
    * allowed actions, and its card offers neither. A reason the call gives is shown on the card.
    */
-  asksAlways?(input: Record<string, unknown>): boolean;
+  asksAlways?(input: Record<string, unknown>, ctx: ToolContext): boolean | Promise<boolean>;
   /**
    * The output is third-party content (an MCP server's answer: issues, pages,
    * messages anyone can write). The gateway hands it to the model inside an

@@ -14,6 +14,7 @@ import { getAgentCached } from "./agents";
 import { recordAudit } from "./audit";
 import { kickRoomQueue } from "./computer-queue";
 import { getContextItems, personMayRead } from "./context/items";
+import { envFilesAsk } from "./env-files";
 import { ValidationError } from "./errors";
 import { cutText } from "./format";
 import { fullMachinePath } from "./machine-access";
@@ -291,7 +292,8 @@ export function createMissionRunToolSource(deps: Omit<MissionDeps, "db">): ToolS
             const granted = await grantedScopeKeys(c.db, c.orgId, c.agentId).catch(() => new Set<string>());
             const asksFirst = (await approvalsLevelOf(c.db, c.orgId, c.agentId)) === "always";
             const canRun = granted.has(grantKey(null, SANDBOX_SCOPE));
-            return { content: runPermissionPrompt(input, { canRun, asksFirst }) };
+            const envAsks = await envFilesAsk(c.db, c.orgId);
+            return { content: runPermissionPrompt(input, { canRun, asksFirst, envAsks }) };
           }
           if (!live) return refused("mission.not_allowed", "This conversation has no open mission.");
           // Like its other tools: only a run its owner or a decider is behind, or one it woke, makes the mission act.
