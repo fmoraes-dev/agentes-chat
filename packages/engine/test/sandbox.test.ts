@@ -37,6 +37,7 @@ import {
   setAgentOwnMcp,
   setAgentSkills,
   setEnvFilesAsk,
+  setSensitiveOperations,
   type ToolContext,
   toolAccess,
   updateSandboxSettings,
@@ -930,6 +931,42 @@ describe("ENV_FILES_ASK off: an env file is no card, as upstream had it (ADR 017
       });
     });
   }
+});
+
+describe("a workspace's own choice wins over ENV_FILES_ASK, both ways (ADR 0173 addendum)", () => {
+  const choose = (envFilesAsk: boolean | null) => setSensitiveOperations(f.db, f.owner.id, f.org.id, { envFilesAsk });
+  const runCodeWords = async (ctx: ToolContext) =>
+    (await f.tools?.list(ctx))?.find((t) => t.name === "run_code")?.description ?? "";
+  const readEnv = (ctx: ToolContext) =>
+    f.tools?.invoke(ctx, { toolUseId: crypto.randomUUID(), name: "read_file", input: { path: "api/.env.local" } });
+
+  test("server off, workspace on: an env file asks, and the agent is told so; no choice goes back to refusing", async () => {
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    await connectedComputer(f, { exec: () => ({ exitCode: 0, stdout: "ok", stderr: "" }) });
+    const ctx = await runCtx();
+    expect(await runCodeWords(ctx)).toContain("tokens, keys or .env files");
+    await choose(true);
+    expect((await readEnv(ctx))?.type).toBe("approval");
+    expect(await runCodeWords(ctx)).toContain("A `.env` file asks a person every time");
+    await choose(null);
+    expect((await readEnv(ctx))?.type).not.toBe("approval");
+    expect(await runCodeWords(ctx)).toContain("tokens, keys or .env files");
+  });
+
+  test("server on, workspace off: an env file runs unasked, and the agent is told it is refused", async () => {
+    setEnvFilesAsk(true);
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    await connectedComputer(f, { exec: () => ({ exitCode: 0, stdout: "ok", stderr: "" }) });
+    const ctx = await runCtx();
+    expect((await readEnv(ctx))?.type).toBe("approval");
+    await choose(false);
+    expect((await readEnv(ctx))?.type).not.toBe("approval");
+    expect((await call(ctx, "write_file", { path: "api/.env.local", content: "A=1" })).isError).toBeFalsy();
+    expect(await call(ctx, "run_code", { language: "bash", code: "source .env && npm start" })).toMatchObject({
+      isError: false,
+    });
+    expect(await runCodeWords(ctx)).toContain("tokens, keys or .env files");
+  });
 });
 
 describe("the agent's computer API", () => {
