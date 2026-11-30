@@ -21,6 +21,7 @@ import { BrainManager, readyRoom, turnContext } from "./brain";
 import { CodexAppServers } from "./brain-codex-app";
 import { BrowserManager, type BrowserManagerOptions, launchChrome } from "./browser";
 import type { BrowserPorts } from "./browser-ports";
+import { pinHub } from "./command-gate";
 import { type Dial, RunnerConnection, type SocketHandlers } from "./connection";
 import { DEFAULT_LIMITS, machineOs, prepareWorkspace } from "./daemon";
 import { type DelegatedBridge, DelegatedTools, delegatedTask, parseBridge, type ToolNotice } from "./delegated-tools";
@@ -865,6 +866,7 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     const use = (s: WorkerState) => s.access.tools.desktop === true && s.access.tools.commands;
     if (use(state) && !use(next)) desktopUse.stopAll();
     state = next;
+    pinHub(next.commitHost ?? null);
     setEgressProxy(next.egressProxy ?? null);
     tasks.setLimits({
       maxConcurrent: next.limits.maxConcurrentTasks,

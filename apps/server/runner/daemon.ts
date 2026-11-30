@@ -116,6 +116,7 @@ import {
 import { CliInstaller, type CliInstallerOptions, gitBashPath } from "./cli-install";
 import { readCodexAccount } from "./codex-account";
 import { codexSandboxReport } from "./codex-windows";
+import { pinHub } from "./command-gate";
 import {
   accessToStore,
   configPath,
@@ -1275,6 +1276,7 @@ export class RunnerDaemon implements RequestObserver {
       this.opts.log(err instanceof Error ? err.message : String(err));
     }
     this.config = paired;
+    pinHub(paired ? new URL(paired.server).hostname : null);
     if (!paired && this.connState !== "unpaired") this.connState = "unpaired";
     if (paired && this.connState === "unpaired") this.connState = "connecting";
 

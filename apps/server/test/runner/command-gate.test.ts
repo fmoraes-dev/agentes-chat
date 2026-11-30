@@ -8,6 +8,7 @@ import {
   childRunner,
   commandApproval,
   lonePush,
+  pinHub,
   pushesOwnBranches,
   pushThroughProxy,
   repoFacts,
@@ -314,7 +315,12 @@ test.skipIf(!hasGit)(
       never: true,
       message: expect.stringContaining("Push to a branch of your own"),
     });
-    // A force push to another branch goes on to the proxy, which decides it.
+    // A force push to another branch goes on to the proxy, which decides it: the proxy of the server this computer
+    // is paired with. A proxy-shaped URL on any other host proves nothing, and an unpinned computer trusts none.
+    expect(await hold("git push --force origin cursor/pap-582-fix", work)).toMatchObject({ never: false });
+    pinHub("not-ours.example");
+    expect(await hold("git push --force origin cursor/pap-582-fix", work)).toMatchObject({ never: false });
+    pinHub("agentes.test");
     expect(await hold("git push --force origin cursor/pap-582-fix", work)).toBeNull();
     // A script it runs: the delete in it outranks a push a person could approve on the command line.
     mkdirSync(path.join(work, ".agentes"));
@@ -330,6 +336,7 @@ test.skipIf(!hasGit)(
     git("config", "--unset-all", "remote.origin.pushurl");
     expect(await hold("git push origin --delete cursor/pap-582-fix", work)).toMatchObject({ never: false });
     expect(await pushThroughProxy(push, work)).toBe(false);
+    pinHub(null);
   },
 );
 

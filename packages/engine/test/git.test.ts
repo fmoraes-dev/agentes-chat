@@ -1686,6 +1686,18 @@ describe("branches an agent created under FORCE_PUSH_BRANCHES", () => {
     expect(await push("refs/heads/feature/y", work.oid, more, more)).toContain("not your branch");
   });
 
+  test("deleting the branch ends the trail: one made again by someone else is not the creator's to ask about", async () => {
+    const { w, t, base, work, push, ask } = await rigged();
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    expect(asked(await ask()).title).toContain("feature/x");
+    const gone = asked(await t.invoke("delete_branches", { repo: "acme/app", branches: ["feature/x"], why: WHY }));
+    await t.decide(gone.id);
+    expect((await t.runApproved(gone.id)).isError).toBeUndefined();
+    // A person makes the name again, at the old tip (outside the proxy, so no trail of its own): refused.
+    (w.github.options.branches as Record<string, object>)["feature/x"] = {};
+    expect(answered(await ask()).isError).toBe(true);
+  });
+
   test("a name a ruleset already guards can't be created, and a hook's long chatter is relayed and records nothing", async () => {
     const guarded = await rigged(["feature/*"], { guarded: { "feature/ruled": ["pull_request"] } });
     const base = commitObject([], "base");
