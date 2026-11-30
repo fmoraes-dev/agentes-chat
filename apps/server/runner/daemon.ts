@@ -1245,7 +1245,7 @@ export class RunnerDaemon implements RequestObserver {
       this.opts.log(err instanceof Error ? err.message : String(err));
     }
     this.config = paired;
-    pinHub(paired ? new URL(paired.server).hostname : null);
+    pinHub(paired?.server ?? null);
     if (!paired && this.connState !== "unpaired") this.connState = "unpaired";
     if (paired && this.connState === "unpaired") this.connState = "connecting";
 
@@ -1364,7 +1364,7 @@ export class RunnerDaemon implements RequestObserver {
         (this.session?.network ?? c)?.networkLauncher || (this.session?.network ?? c)?.networkMark,
       ),
       egressProxy: egressProxyState(),
-      ...(c ? { commitHost: new URL(c.server).hostname } : {}),
+      ...(c ? { commitHost: new URL(c.server).hostname, hubOrigin: new URL(c.server).origin } : {}),
       limits: {
         maxConcurrentTasks: this.taskLimit(c),
         taskMaxSeconds: c?.taskMaxSeconds ?? DEFAULT_LIMITS.taskMaxSeconds,
