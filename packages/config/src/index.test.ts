@@ -413,6 +413,11 @@ describe("loadConfig", () => {
   });
 });
 
+test("ENV_FILES_ASK is off by default (an env file is refused as upstream had it) and on when set", () => {
+  expect(loadConfig(valid).ENV_FILES_ASK).toBe(false);
+  expect(loadConfig({ ...valid, ENV_FILES_ASK: "true" }).ENV_FILES_ASK).toBe(true);
+});
+
 describe("redactConfig", () => {
   test("masks every secret", () => {
     const redacted = redactConfig(

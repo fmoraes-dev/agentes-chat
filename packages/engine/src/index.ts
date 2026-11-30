@@ -149,6 +149,7 @@ export * from "./email";
 export * from "./email-change";
 export * from "./email-codes";
 export * from "./endpoints";
+export * from "./env-files";
 export * from "./errors";
 export * from "./events";
 export * from "./executor";

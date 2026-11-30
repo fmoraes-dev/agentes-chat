@@ -257,12 +257,36 @@ The other settings people ask for in words already had a way: who may use a comp
 computers row), an agent's model and AI account (`propose_settings_change`), a routine on or off (`update_routine`
 `active`), their own notifications (`set_notifications`).
 
-## Addendum 2026-11-30: an env file asks every time
+## Addendum 2026-11-30: an env file asks every time, when the instance says so
 
 An agent was refused any call that named a project's `.env` (a read, an edit, a shell word), with the same answer as a
 key or a token, and no person was ever asked. A project's env file is the project's own file, and the work often needs
-it, so it now asks instead of being refused. Keys, tokens, account folders and the runner's home stay refused
-(ADR 0053 §3); only the env files left that list (`envFileCall`, `isEnvFile` in `command-policy.ts`).
+it, so it can ask instead of being refused. Keys, tokens, account folders and the runner's home stay refused in both
+settings (ADR 0053 §3); only the env files left that list (`envFileCall`, `isEnvFile` in `command-policy.ts`).
+
+**The switch.** `ENV_FILES_ASK` (`packages/config/src/schema.ts`, one per instance, read at boot by
+`applyBootSwitches` into `setEnvFilesAsk`, `packages/engine/src/env-files.ts`). **Off, the default**: the original
+behavior, so an instance that sets nothing behaves as before this addendum: an env file is refused like a key, by
+`secretRead` with its fourth argument (`withEnv`) at the server's two prompt answers (`handlePermissionPrompt` in a
+mission, `runPermissionPrompt` outside one), and `read_file`, `write_file` and `run_code` never ask for it. **On**:
+everything below. Keys, tokens and account folders are refused the same in both.
+
+**How the setting reaches the runner: it doesn't.** The runner is another process, often on another machine, and
+holds no copy. Its rules for Claude Code's own tools always put an env file under `ask` (`ENV_ASK_RULES`), and its
+local check (`localVerdict`, `allowedHere`) never allows one on its own (`readOnlyCall`, `envFileCall`), so every call
+that names one reaches the server's prompt tool, where the one setting decides: refuse or ask. No protocol step, no
+frame, nothing to set on a computer. A read-only (`plan`) turn is the exception: it has no card, so the runner refuses
+an env file there as a secret, in both settings.
+
+With the setting off the server answers what reaches it as upstream's rules did: it refuses what they refused (a read
+or a shell word naming the file, `secretRead` with `withEnv`) and lets pass what they let pass (a shell redirect into
+the file, `readOnlyCall` with `envPlain`). Two differences remain, both on the safe side: an `Edit` or `Write` of an env
+file by Claude Code's own tools is refused outside a mission and gets the ordinary command card in one (upstream left
+it to Claude Code's own `acceptEdits`), and the refusal's words no longer name `.env` files, while what the agent is
+told about its computer follows the setting (`computerSentence`). One limit: a runner older than this change still
+refuses env files by its own deny rules, so with the setting on it asks nothing until it is updated.
+
+What follows is how it behaves with the setting on.
 
 1. **Always, with nothing to lift it.** A call that names an env file with values in it (`.env`, `.env.local`,
    `.env.production`…; never `.env.example`, `.sample`, `.template`, `.dist`, `.defaults`) asks a person each time, at
