@@ -77,17 +77,20 @@ const once = <T>(read: () => Promise<T>) => {
   };
 };
 
-let hubHost: string | null = null;
-const hostOf = (url: string) => {
+let hubOrigin: string | null = null;
+const originOf = (url: string) => {
   try {
-    return new URL(url.trim()).hostname.toLowerCase();
+    return new URL(url.trim()).origin;
   } catch {
     return null;
   }
 };
-/** The server this computer is paired with: only a git proxy URL on its host decides a force push here (`viaHub`). */
-export const pinHub = (host: string | null) => {
-  hubHost = host ? host.toLowerCase() : null;
+/**
+ * The server this computer is paired with, by its whole origin (scheme, host and port): only a git proxy URL there
+ * decides a force push here (`viaHub`). Another port or scheme on the same host is another server.
+ */
+export const pinHub = (server: string | null) => {
+  hubOrigin = server ? originOf(server) : null;
 };
 
 /** `RepoFacts` for the repository at `dir`, read with git when a decision needs them. */
@@ -158,7 +161,7 @@ export function repoFacts(dir: string): RepoFacts {
     viaProxy: (remote) => proxyUrls(remote).then((list) => list.length > 0 && list.every(isProxyUrl)),
     viaHub: (remote) =>
       proxyUrls(remote).then(
-        (list) => hubHost !== null && list.length > 0 && list.every((u) => isProxyUrl(u) && hostOf(u) === hubHost),
+        (list) => hubOrigin !== null && list.length > 0 && list.every((u) => isProxyUrl(u) && originOf(u) === hubOrigin),
       ),
   };
 }

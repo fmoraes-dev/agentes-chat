@@ -110,6 +110,7 @@ function parseWorkerState(f: Record<string, unknown>): WorkerState | null {
   const accounts = Array.isArray(f.accounts) ? { accounts: f.accounts.filter(isAccountId) } : {};
   const host = typeof f.commitHost === "string" && /^[a-z0-9.-]{1,253}$/i.test(f.commitHost) ? f.commitHost : null;
   const commitHost = host ? { commitHost: host } : {};
+  const hubOrigin = typeof f.hubOrigin === "string" && URL.canParse(f.hubOrigin) ? { hubOrigin: new URL(f.hubOrigin).origin } : {};
   const locale = typeof f.locale === "string" && f.locale.length <= 32 ? { locale: f.locale } : {};
   const proxy = f.egressProxy as { port?: unknown; direct?: unknown; only?: unknown } | null | undefined;
   const egressProxy =
@@ -132,6 +133,7 @@ function parseWorkerState(f: Record<string, unknown>): WorkerState | null {
         ...account,
         ...accounts,
         ...commitHost,
+        ...hubOrigin,
         ...locale,
       }
     : null;
@@ -866,7 +868,7 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
     const use = (s: WorkerState) => s.access.tools.desktop === true && s.access.tools.commands;
     if (use(state) && !use(next)) desktopUse.stopAll();
     state = next;
-    pinHub(next.commitHost ?? null);
+    pinHub(next.hubOrigin ?? null);
     setEgressProxy(next.egressProxy ?? null);
     tasks.setLimits({
       maxConcurrent: next.limits.maxConcurrentTasks,
