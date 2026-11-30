@@ -1911,7 +1911,8 @@ const globMatches = (pattern: string, s: string) =>
  * Whether one push waits for a person (ADR 0053 §3, amended 2026-10-30): a push to the agent's own branches
  * (`own`, under its `agentes/<handle>/` prefix: nobody else's) or to any other branch but the default and
  * the protected ones is ordinary work; a push to the default or a protected branch, a force push to a branch
- * that isn't its own, deleting a remote branch, `--all`, `--mirror` and `--prune` wait. When git can't tell
+ * that isn't its own (through our git proxy, which decides it, the push goes on), deleting a remote branch, `--all`,
+ * `--mirror` and `--prune` wait. When git can't tell
  * where a push goes or which branch is the default, it waits too.
  */
 export async function heldPush(push: GitPush, facts: RepoFacts, own: readonly string[]): Promise<Held | null> {
@@ -1948,11 +1949,13 @@ export async function heldPush(push: GitPush, facts: RepoFacts, own: readonly st
     }
     if (branch === main) return hold(`This push goes to the default branch ${main}`, instead, toPullRequest);
     if (ref.force) {
-      return hold(
-        `This is a force push to ${branch}, a branch others may share`,
-        "Or push without force, after bringing in what changed there (git pull --rebase).",
-        `our git proxy never lets it through. Push without force, after bringing in what changed there (git pull --rebase). ${NO_TERMINAL_COMMANDS}`,
-      );
+      // Through our git proxy the server decides: it takes a force push only of a branch the agent created, with a
+      // person's approval each time (ADR 0024 addendum), and tells the agent why when it refuses.
+      if (await facts.viaProxy(await pushRemote({ remote }, facts))) continue;
+      return {
+        what: `This is a force push to ${branch}, a branch others may share`,
+        instead: "Or push without force, after bringing in what changed there (git pull --rebase).",
+      };
     }
   }
   return null;
