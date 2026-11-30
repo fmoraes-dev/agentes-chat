@@ -17,6 +17,7 @@ import { APPROVAL_DETAIL_CHARS } from "../tools/gateway";
 import { grantedScopeKeys } from "../tools/scopes";
 import type { CallCheck, ToolContext, ToolDefinition, ToolOutput, ToolSource } from "../tools/types";
 import {
+  BRANCH_DELETE_AUDIT,
   type BranchBlock,
   branchBlock,
   branchTrail,
@@ -628,24 +629,35 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
               if (!token) return { content: noToken(repo.name), isError: true };
               const deleted: string[] = [];
               const missed: string[] = [];
+              // The branch trail (`branchTrail`) ends with the branch: one made again later isn't this agent's.
+              const ended = (branch: string) =>
+                recordAudit(c.db, {
+                  orgId: c.orgId,
+                  actor: { type: "agent", id: c.agentId },
+                  action: BRANCH_DELETE_AUDIT,
+                  target: { type: "git_repo", id: repo.name },
+                  details: { connectionId: connection.id, deleted: [`refs/heads/${branch}`] },
+                });
               // One at a time: parallel ref updates in one repository may conflict on the host.
               for (const branch of strings(input.branches)) {
+                // Written before the host is asked, and no record means no delete: a name must never outlive its
+                // branch in the trail. A delete the host then refuses leaves the trail ended, the safe side.
+                if (
+                  await ended(branch).then(
+                    () => false,
+                    () => true,
+                  )
+                ) {
+                  missed.push(`${branch} (the deletion could not be recorded)`);
+                  continue;
+                }
                 const status = await remove(at, token, repo.path, branch);
-                if (status !== null && status >= 200 && status < 300) deleted.push(branch);
-                else missed.push(`${branch} (${status ? `${host.label} answered ${status}` : "no answer"})`);
+                if (status !== null && status >= 200 && status < 300) {
+                  deleted.push(branch);
+                  // Again once it is gone: a creation that began in between is stale too (best effort, the first stands).
+                  await ended(branch).catch(() => undefined);
+                } else missed.push(`${branch} (${status ? `${host.label} answered ${status}` : "no answer"})`);
               }
-              // The branch trail (`branchTrail`) ends with the branch: one made again later isn't this agent's.
-              await Promise.all(
-                deleted.map((branch) =>
-                  recordAudit(c.db, {
-                    orgId: c.orgId,
-                    actor: { type: "agent", id: c.agentId },
-                    action: "git.branch_delete",
-                    target: { type: "git_repo", id: repo.name },
-                    details: { connectionId: connection.id, deleted: [`refs/heads/${branch}`] },
-                  }).catch(() => undefined),
-                ),
-              );
               const lines = [
                 ...(deleted.length > 0 ? [`Deleted on ${host.label}: ${deleted.join(", ")}.`] : []),
                 ...(missed.length > 0 ? [`Not deleted: ${missed.join(", ")}.`] : []),
