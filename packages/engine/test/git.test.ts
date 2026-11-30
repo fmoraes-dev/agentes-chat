@@ -1776,6 +1776,26 @@ describe("branches an agent created under FORCE_PUSH_BRANCHES", () => {
     expect(answered(await ask()).isError).toBe(true);
   });
 
+  test("a creation made while a deletion of that name is open is never the agent's, whenever the deletion settles", async () => {
+    const { w, base, work, push, ask } = await rigged();
+    const entry = (extra: object) =>
+      f.db.insert(schema.auditLog).values({
+        orgId: f.org.id,
+        actorType: "agent",
+        actorId: f.agent.id,
+        action: "git.branch_delete",
+        targetType: "git_repo",
+        targetId: "acme/app",
+        details: { connectionId: w.connection.id, deleted: [FEATURE], ...extra },
+      });
+    // Another deletion of the name has begun (its host call is still out); the agent's push makes the branch now.
+    await entry({});
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    expect((await created(FEATURE))[0]?.details.gens).toEqual({ [FEATURE]: -1 });
+    await entry({ settled: true });
+    expect(answered(await ask()).isError).toBe(true);
+  });
+
   test("a creation that lands after a deletion never outranks it; one begun after it does", async () => {
     const { w, t, base, work, push, ask, created: wrote } = await rigged();
     expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
