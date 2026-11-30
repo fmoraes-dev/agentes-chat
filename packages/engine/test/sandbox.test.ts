@@ -866,9 +866,10 @@ describe("an env file asks a person every time (ADR 0173 addendum)", () => {
       const read = await asked(ctx, "read_file", { path: "api/.env.local" });
       const bash = await asked(ctx, "run_code", { language: "bash", code: "source .env && npm start", why: WHY });
       const python = await asked(ctx, "run_code", { language: "python", code: 'print(open(".env").read())' });
+      const redirect = await asked(ctx, "run_code", { language: "bash", code: "echo A=1 > .env" });
       // Nothing reached the computer, and no card offers "Aprovar sempre".
       expect(sent()).toBe(before);
-      for (const card of [write, read, bash, python]) expect(card.approveAlways).toBeNull();
+      for (const card of [write, read, bash, python, redirect]) expect(card.approveAlways).toBeNull();
       expect(write.why).toBe(WHY);
       // What a person approved runs, once: asked again, it asks again.
       expect((await f.tools?.executeApproved(ctx, { ...write, status: "approved" }))?.isError).toBeFalsy();
