@@ -83,6 +83,7 @@ const KNOWN = {
   "proposal.not_requester": "errors.agentProposal.notRequester",
   "agent_proposal.decided": "errors.agentProposal.decided",
   "approval.always_unavailable": "errors.approval.alwaysUnavailable",
+  "approval.force_push_locked": "errors.approval.forcePushLocked",
   "agent_proposal.expired": "errors.agentProposal.expired",
   "team_proposal.decided": "errors.agentProposal.decided",
   "team_proposal.expired": "errors.agentProposal.expired",

@@ -342,6 +342,7 @@ import type {
   SearchKind,
   SecretBox,
   SecretRequest,
+  SensitiveOperations,
   SeriesScope,
   ServerTelemetry,
   SetupStep,
@@ -811,6 +812,11 @@ export interface ApiClient {
       orgId: string,
       input: { level: ApprovalsLevel; everyAgent?: boolean },
     ): Promise<{ level: ApprovalsLevel; ownAgents: number }>;
+    /** Env files and force pushes: names only what changes; null follows the server. Force push on is refused while the server refuses it. */
+    setSensitiveOperations(
+      orgId: string,
+      input: { envFilesAsk?: boolean | null; forcePushAsk?: boolean | null },
+    ): Promise<SensitiveOperations>;
     overview(orgId: string): Promise<OrgOverview>;
     /** Members with presence. */
     people(orgId: string): Promise<Person[]>;
