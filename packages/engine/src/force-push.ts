@@ -5,13 +5,14 @@ import { type Executor, eq, schema } from "@agenteschat/db";
  * proxy takes fast-forwards only, as upstream does. On (`FORCE_PUSH_ASK`): a person approves each force push
  * with `request_force_push`. The server alone holds it: the runner hands own-branch pushes to the proxy either way.
  *
- * The server's setting is a ceiling: where it refuses, no workspace can turn force pushes on. Where it allows them a
- * workspace may turn them off (`organization_settings.force_push_ask`, null = follow, which is on).
+ * `FORCE_PUSH_ASK` only unlocks the feature on this instance; the workspace's own switch
+ * (`organization_settings.force_push_ask`, null = never touched = off) is the gate. Turned off, it also stops an
+ * approved grant not yet spent: the proxy reads this at the push.
  */
-let asks = false;
+let unlocked = false;
 
 export function setForcePushAsk(on: boolean) {
-  asks = on;
+  unlocked = on;
 }
 
 /**
@@ -36,22 +37,22 @@ export const matchesBranchGlob = (glob: string, branch: string) =>
 export const patternFits = (patterns: readonly string[], branch: string, defaultBranch: string) =>
   patterns.some((g) => matchesBranchGlob(g, branch) && !matchesBranchGlob(g, defaultBranch));
 
-/** Whether the server allows force pushes to be asked for (`setForcePushAsk`): the ceiling of every workspace. */
-export const forcePushAskInstance = () => asks;
+/** Whether the server unlocks the switch (`setForcePushAsk`): where it doesn't, no workspace asks for force pushes. */
+export const forcePushAskInstance = () => unlocked;
 
-/** Whether a force push may be asked for in this workspace: the server allows it and the workspace hasn't turned it off. */
+/** Whether a force push may be asked for in this workspace: the server unlocks it and the workspace turned it on. */
 export async function forcePushAsk(db: Executor, orgId: string): Promise<boolean> {
-  if (!asks) return false;
+  if (!unlocked) return false;
   const [row] = await db
     .select({ on: schema.organizationSettings.forcePushAsk })
     .from(schema.organizationSettings)
     .where(eq(schema.organizationSettings.orgId, orgId));
-  return row?.on ?? true;
+  return row?.on ?? false;
 }
 
 /**
- * The patterns that widen an agent's branches in this workspace: the server's list while force pushes may be asked
- * for here (the workspace's switch stays the on/off), else none.
+ * The patterns that widen an agent's branches in this workspace: the server's list while the workspace's switch is
+ * on (and the server unlocks it), else none.
  */
 export async function forcePushPatterns(db: Executor, orgId: string): Promise<readonly string[]> {
   return globs.length > 0 && (await forcePushAsk(db, orgId)) ? globs : [];
