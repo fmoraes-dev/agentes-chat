@@ -659,7 +659,8 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
                 const status = await remove(at, token, repo.path, branch);
                 if (status !== null && status >= 200 && status < 300) deleted.push(branch);
                 else missed.push(`${branch} (${status ? `${host.label} answered ${status}` : "no answer"})`);
-                await ended(branch, true).catch(() => undefined);
+                // No answer is no end: the host may still be working on it, so the deletion stays open.
+                if (status !== null) await ended(branch, true).catch(() => undefined);
               }
               const lines = [
                 ...(deleted.length > 0 ? [`Deleted on ${host.label}: ${deleted.join(", ")}.`] : []),
