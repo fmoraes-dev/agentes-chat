@@ -1220,6 +1220,7 @@ describe("force push of an own branch (FORCE_PUSH_ASK)", () => {
     expect(await force()).toContain("unpack ok");
     const pushed = (await audits("git.push")).find((a) => a.details.forceApprovals);
     expect(pushed?.details.forceApprovals).toEqual([request.id]);
+    expect((await audits("git.force_push")).map((a) => a.details.approvalId)).toEqual([request.id]);
     // Spent: the same approval doesn't cover a second push.
     expect(await force()).toContain("not a fast-forward (ask with request_force_push");
     expect(receivePacks(w)).toBe(2);
@@ -1275,5 +1276,66 @@ describe("force push of an own branch (FORCE_PUSH_ASK)", () => {
     const others = asked(await t.invoke("request_branch_push", { repo: "acme/app", branch: "ana/fix", why: WHY }));
     await t.decide(others.id);
     expect(await force("refs/heads/ana/fix")).toContain("not a fast-forward (force pushes are not allowed)");
+  });
+
+  /** The approval of a force push of `agentes/dev/fix`, decided, for a world rigged `on`. */
+  const approved = async (t: Awaited<ReturnType<typeof toolsOf>>, repo = "acme/app") => {
+    const request = asked(await t.invoke("request_force_push", { repo, branch: "agentes/dev/fix", why: WHY }));
+    await t.decide(request.id);
+    return request;
+  };
+
+  test("on: an approval of another repository, a denied tool, or the setting turned off lets nothing through", async () => {
+    const { w, t, force } = await rigged(true);
+    await approved(t, "acme/other");
+    expect(await force()).toContain("ask with request_force_push");
+    const request = await approved(t);
+    // The tool denied to the agent after the approval: no grant is read.
+    await setAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id, {
+      all: false,
+      connectors: {},
+      scopes: ["github:git.read", "github:git.write"].map((scope) => ({ connectionId: w.connection.id, scope })),
+      tools: { allow: [], deny: [{ connectionId: w.connection.id, name: "request_force_push" }] },
+    });
+    expect(await force()).toContain("not a fast-forward (force pushes are not allowed)");
+    await setAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id, {
+      all: false,
+      connectors: {},
+      scopes: ["github:git.read", "github:git.write"].map((scope) => ({ connectionId: w.connection.id, scope })),
+      tools: { allow: [], deny: [] },
+    });
+    // Off again within the 15 minutes: the approval is no longer read, the refusal is upstream's.
+    setForcePushAsk(false);
+    const off = await force();
+    expect(off).toContain("not a fast-forward (force pushes are not allowed)");
+    expect(off).not.toContain("request_force_push");
+    expect(await audits("git.force_push")).toHaveLength(0);
+    setForcePushAsk(true);
+    expect(await force()).toContain("unpack ok");
+    expect((await audits("git.force_push")).map((a) => a.details.approvalId)).toEqual([request.id]);
+  });
+
+  test("on: a push of two branches, one without an approval, is refused whole and spends nothing", async () => {
+    const { w, t } = await rigged(true);
+    await approved(t);
+    const a = commitObject([], "base");
+    const b = commitObject([a.oid], "fix");
+    const one = commitObject([a.oid], "rewritten");
+    const two = commitObject([a.oid], "rewritten too");
+    const push = async (refs: string[]) =>
+      (
+        await w.call("acme/app.git/git-receive-pack", {
+          method: "POST",
+          body: pushBody(
+            refs.map((ref) => ({ old: b.oid, new: ref.endsWith("fix") ? one.oid : two.oid, ref })),
+            packOf([one, two]),
+          ),
+        })
+      ).text();
+    const both = await push([OWN, "refs/heads/agentes/dev/other"]);
+    expect(both).toContain("ask with request_force_push");
+    expect(receivePacks(w)).toBe(0);
+    expect(await audits("git.force_push")).toHaveLength(0);
+    expect(await push([OWN])).toContain("unpack ok");
   });
 });
