@@ -6,7 +6,7 @@ import {
   NO_TERMINAL_COMMANDS,
   otherBranchPointer,
 } from "@agenteschat/adapters/command-policy";
-import { and, eq, schema } from "@agenteschat/db";
+import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   agentCommitEmail,
   type ConnectorDeps,
@@ -1729,6 +1729,49 @@ describe("branches an agent created under FORCE_PUSH_BRANCHES", () => {
     // A person makes the name again, at the old tip (outside the proxy, so no trail of its own): refused.
     (w.github.options.branches as Record<string, object>)["feature/x"] = {};
     expect(answered(await ask()).isError).toBe(true);
+  });
+
+  test("a deletion that can't be recorded is not carried out: the trail never outlives a deleted branch", async () => {
+    const { w, t, base, work, push, ask } = await rigged();
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    await f.db.execute(sql`
+      create function refuse_branch_delete() returns trigger language plpgsql as
+      $$ begin if new.action = 'git.branch_delete' then raise exception 'audit down'; end if; return new; end $$`);
+    await f.db.execute(
+      sql`create trigger refuse_branch_delete before insert on audit_log for each row execute function refuse_branch_delete()`,
+    );
+    const first = asked(await t.invoke("delete_branches", { repo: "acme/app", branches: ["feature/x"], why: WHY }));
+    await t.decide(first.id);
+    expect(await t.runApproved(first.id)).toMatchObject({
+      isError: true,
+      content: expect.stringContaining("feature/x (the deletion could not be recorded)"),
+    });
+    // Nothing was asked of the host, and the branch is still the creator's.
+    expect(deletes(w)).toEqual([]);
+    expect(asked(await ask()).title).toContain("feature/x");
+    await f.db.execute(sql`drop trigger refuse_branch_delete on audit_log`);
+    const second = asked(await t.invoke("delete_branches", { repo: "acme/app", branches: ["feature/x"], why: WHY }));
+    await t.decide(second.id);
+    expect((await t.runApproved(second.id)).isError).toBeUndefined();
+    expect(deletes(w)).toEqual(["git/refs/heads/feature/x"]);
+    expect(answered(await ask()).isError).toBe(true);
+  });
+
+  test("a creation that lands after a deletion never outranks it; one begun after it does", async () => {
+    const { w, t, base, work, push, ask, created: wrote } = await rigged();
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    expect((await created(FEATURE))[0]?.details.gens).toEqual({ [FEATURE]: 0 });
+    const gone = asked(await t.invoke("delete_branches", { repo: "acme/app", branches: ["feature/x"], why: WHY }));
+    await t.decide(gone.id);
+    expect((await t.runApproved(gone.id)).isError).toBeUndefined();
+    // The push read before the deletion (generation 0) is answered after it: the row is newer, but stale.
+    await wrote(FEATURE, f.agent.id, work.oid);
+    (w.github.options.branches as Record<string, object>)["feature/x"] = {};
+    expect(answered(await ask()).isError).toBe(true);
+    // The agent makes the name again, through the proxy, once it is gone: that creation counts.
+    delete (w.github.options.branches as Record<string, object>)["feature/x"];
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    expect(asked(await ask()).title).toContain("feature/x");
   });
 
   test("a name a ruleset already guards can't be created, and a hook's long chatter is relayed and records nothing", async () => {

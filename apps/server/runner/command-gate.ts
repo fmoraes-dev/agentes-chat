@@ -161,7 +161,8 @@ export function repoFacts(dir: string): RepoFacts {
     viaProxy: (remote) => proxyUrls(remote).then((list) => list.length > 0 && list.every(isProxyUrl)),
     viaHub: (remote) =>
       proxyUrls(remote).then(
-        (list) => hubOrigin !== null && list.length > 0 && list.every((u) => isProxyUrl(u) && originOf(u) === hubOrigin),
+        (list) =>
+          hubOrigin !== null && list.length > 0 && list.every((u) => isProxyUrl(u) && originOf(u) === hubOrigin),
       ),
   };
 }
