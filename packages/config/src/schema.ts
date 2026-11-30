@@ -1274,7 +1274,7 @@ export const envVars = {
   FORCE_PUSH_ASK: {
     schema: z.stringbool().default(false),
     description:
-      'Whether an agent may force-push its own branch (`agentes/<handle>/…`) through the git proxy. `false` (default): never, a push must be a fast-forward. `true`: the agent asks with `request_force_push` and a person approves each push, with no "Aprovar sempre" and no approvals level that lifts it; the approval covers one push of that branch for 15 minutes. Someone else\'s branch, the default and protected branches, `--mirror`, `--all`, `--prune` and deleting a branch stay refused either way. The server holds the setting alone: a runner needs nothing set.',
+      'Whether an agent may force-push its own branch (`agentes/<handle>/…`) through the git proxy. `false` (default): never, a push must be a fast-forward. `true`: the agent asks with `request_force_push` and a person approves each push, with no "Aprovar sempre" and no approvals level that lifts it; the approval covers one push of that branch for 15 minutes. Someone else\'s branch, the default and protected branches, `--mirror`, `--all`, `--prune` and deleting a branch stay refused either way, and a direct remote (not our git proxy) is not governed by it. The server holds the setting alone: a runner needs nothing set.',
     section: "Connectors",
   },
   DESKTOP_RELEASES_TOKEN: {

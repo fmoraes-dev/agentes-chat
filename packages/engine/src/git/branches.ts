@@ -1,5 +1,6 @@
 import { and, type Database, desc, type Executor, eq, gt, gte, inArray, ne, schema, sql } from "@agenteschat/db";
 import { RULE_REMOVED_AUDIT } from "../approval-rules";
+import { recordAudit } from "../audit";
 import { connectorScope } from "../connectors/catalog";
 import {
   type ConnectorConnection,
@@ -160,14 +161,14 @@ export async function pushGrants(
 
 /** How long a person's approval of `request_force_push` lets the agent force-push that branch, from the decision. */
 export const FORCE_PUSH_MS = 15 * 60_000;
+/** The audit entry that spends one approval of `request_force_push` (`claimForcePush`). */
+const FORCE_PUSH_SPENT = "git.force_push";
 
 /**
  * What lets an agent force-push its own branch through the proxy, by grant key (ADR 0024 addendum): a person's
- * approval of `request_force_push` decided in the last 15 minutes and not yet spent by a push (`forceApprovals` on
- * the `git.push` audit entry). Only approvals count, never a saved rule: the card offers none. Maps the key to the
- * approval; a key nothing grants is left out.
- * shortcut: spent when the push succeeds, so two pushes in the same instant could share one approval; upgrade
- * with a row lock if that ever matters.
+ * approval of `request_force_push` decided in the last 15 minutes and not yet spent (`claimForcePush`). Only
+ * approvals count, never a saved rule: the card offers none. Maps the key to the approval; a key nothing grants is
+ * left out.
  */
 export async function forcePushGrants(
   db: Executor,
@@ -202,12 +203,47 @@ export async function forcePushGrants(
       .where(
         and(
           eq(auditLog.orgId, at.orgId),
-          eq(auditLog.action, "git.push"),
-          sql`${auditLog.details} @> ${JSON.stringify({ forceApprovals: [a.id] })}::jsonb`,
+          eq(auditLog.action, FORCE_PUSH_SPENT),
+          sql`${auditLog.details} @> ${JSON.stringify({ approvalId: a.id })}::jsonb`,
         ),
       )
       .limit(1);
     if (spent.length === 0) grants.set(key, a.id);
   }
   return grants;
+}
+
+/**
+ * Spends an approval of `request_force_push` for one push: false when it is spent already. Under a lock on the
+ * approval, so two pushes at once never share it; the entry is written or the push is refused.
+ * shortcut: the lock is Postgres's; the test database is one connection, so tests can't race two claims.
+ */
+export async function claimForcePush(
+  db: Database,
+  at: { orgId: string; agentId: string; repo: string },
+  approvalId: string,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`force-push:${approvalId}`}))`);
+    const [spent] = await tx
+      .select({ id: auditLog.id })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.orgId, at.orgId),
+          eq(auditLog.action, FORCE_PUSH_SPENT),
+          sql`${auditLog.details} @> ${JSON.stringify({ approvalId })}::jsonb`,
+        ),
+      )
+      .limit(1);
+    if (spent) return false;
+    await recordAudit(tx, {
+      orgId: at.orgId,
+      actor: { type: "agent", id: at.agentId },
+      action: FORCE_PUSH_SPENT,
+      target: { type: "git_repo", id: at.repo },
+      details: { approvalId },
+    });
+    return true;
+  });
 }
