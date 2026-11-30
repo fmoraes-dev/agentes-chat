@@ -278,17 +278,22 @@ const deletionRows = (at: { orgId: string; connectionId: string; repo: string },
     and ${settled ? sql`d.details @> '{"settled":true}'::jsonb` : sql`not d.details @> '{"settled":true}'::jsonb`})`;
 };
 
-/** The branch's generation: how many deletions of it began. A creation is stamped with it before its push goes up. */
-export async function deletionCount(
+/**
+ * The generation a creation of the branch is stamped with before its push goes up: how many deletions of it have
+ * begun, or `OPEN_DELETION` while one has begun and not settled (it may still take what the push makes). Only a
+ * stamp equal to the generation read later, with every deletion settled, makes a creation the agent's.
+ */
+export const OPEN_DELETION = -1;
+export async function deletionGeneration(
   db: Executor,
   at: { orgId: string; connectionId: string; repo: string },
   ref: string,
 ): Promise<number> {
   const [row] = await db
-    .select({ n: deletionRows(at, ref, false) })
+    .select({ begun: deletionRows(at, ref, false), settled: deletionRows(at, ref, true) })
     .from(schema.organizations)
     .where(eq(schema.organizations.id, at.orgId));
-  return Number(row?.n ?? 0);
+  return row && row.begun === row.settled ? Number(row.begun) : OPEN_DELETION;
 }
 
 /**
