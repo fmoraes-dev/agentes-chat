@@ -261,14 +261,14 @@ export async function branchTrail(
   at: { orgId: string; connectionId: string; repo: string },
   ref: string,
 ): Promise<{ creatorId: string | null; lastId: string | null; tip: string | null }> {
-  const latest = async (contains: Record<string, unknown>) => {
+  const latest = async (contains: Record<string, unknown>, action = "git.push") => {
     const [row] = await db
-      .select({ actorId: auditLog.actorId, details: auditLog.details })
+      .select({ actorId: auditLog.actorId, details: auditLog.details, at: auditLog.createdAt })
       .from(auditLog)
       .where(
         and(
           eq(auditLog.orgId, at.orgId),
-          eq(auditLog.action, "git.push"),
+          eq(auditLog.action, action),
           eq(auditLog.targetId, at.repo),
           sql`${auditLog.details} @> ${JSON.stringify({ connectionId: at.connectionId, ...contains })}::jsonb`,
         ),
@@ -278,6 +278,9 @@ export async function branchTrail(
     return row;
   };
   const made = await latest({ created: [ref] });
+  // A deletion through our tools ends what it created: a branch of that name that comes back later was not made by it.
+  const gone = made ? await latest({ deleted: [ref] }, "git.branch_delete") : undefined;
+  const alive = made && !(gone && gone.at >= made.at) ? made : undefined;
   const last = await latest({ landed: [ref] });
   // Any later push the proxy let through there counts, landed or not (a push read with no pattern on, an answer too
   // long to read): an outcome it doesn't know is not "nothing changed".
@@ -285,7 +288,7 @@ export async function branchTrail(
   const refs = Array.isArray(last?.details.refs) ? (last.details.refs as { ref?: unknown; to?: unknown }[]) : [];
   const tip = refs.find((r) => r.ref === ref)?.to;
   return {
-    creatorId: made?.actorId ?? null,
+    creatorId: alive?.actorId ?? null,
     lastId: lastAny?.actorId ?? null,
     tip: typeof tip === "string" ? tip : null,
   };

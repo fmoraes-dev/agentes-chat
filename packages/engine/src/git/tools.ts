@@ -1,5 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { getAgentCached } from "../agents";
+import { recordAudit } from "../audit";
 import { recordCodeSessionPr } from "../code-sessions";
 import { connectorScope } from "../connectors/catalog";
 import { activeConnections, type ConnectorConnection, type ConnectorDeps } from "../connectors/connections";
@@ -633,6 +634,18 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
                 if (status !== null && status >= 200 && status < 300) deleted.push(branch);
                 else missed.push(`${branch} (${status ? `${host.label} answered ${status}` : "no answer"})`);
               }
+              // The branch trail (`branchTrail`) ends with the branch: one made again later isn't this agent's.
+              await Promise.all(
+                deleted.map((branch) =>
+                  recordAudit(c.db, {
+                    orgId: c.orgId,
+                    actor: { type: "agent", id: c.agentId },
+                    action: "git.branch_delete",
+                    target: { type: "git_repo", id: repo.name },
+                    details: { connectionId: connection.id, deleted: [`refs/heads/${branch}`] },
+                  }).catch(() => undefined),
+                ),
+              );
               const lines = [
                 ...(deleted.length > 0 ? [`Deleted on ${host.label}: ${deleted.join(", ")}.`] : []),
                 ...(missed.length > 0 ? [`Not deleted: ${missed.join(", ")}.`] : []),
