@@ -25,7 +25,9 @@ import {
   insertMessage,
   issueGitToken,
   machineGitGen,
+  matchesBranchGlob,
   parseReceivePackRequest,
+  patternFits,
   pkt,
   postPersonMessage,
   pushGrantKey,
@@ -34,6 +36,7 @@ import {
   readPack,
   refRule,
   removeApprovalRule,
+  reportedRefs,
   SIGNATURE_MARK,
   setAgentAccess,
   setAgentComputerTarget,
@@ -41,6 +44,7 @@ import {
   setAgentRepositories,
   setAgentScopes,
   setForcePushAsk,
+  setForcePushBranches,
   setOrgStanding,
   setSensitiveOperations,
   type ToolContext,
@@ -252,6 +256,48 @@ describe("pack reading", () => {
     expect(refRule(c("refs/heads/ana/fix", ZERO_OID, old), "dev")).toMatchObject({ kind: "delete" });
   });
 
+  test("ref rules with patterns: a branch under feature/* is settled by the proxy; the default list changes nothing", () => {
+    const c = (ref: string, oldOid = ZERO_OID) => ({ oldOid, newOid: "a".repeat(40), ref });
+    const old = "b".repeat(40);
+    const patterns = ["feature/*", "test/*"];
+    expect(refRule(c("refs/heads/feature/x"), "dev", [], "github", patterns)).toEqual({ pattern: "feature/x" });
+    expect(refRule(c("refs/heads/test/a/b", old), "dev", [], "github", patterns)).toEqual({ pattern: "test/a/b" });
+    expect(refRule(c("refs/heads/agentes/dev/x"), "dev", [], "github", patterns)).toEqual({ ok: true });
+    // Not under a pattern, the folder alone, a delete or a tag: as without patterns.
+    expect(refRule(c("refs/heads/fix/x"), "dev", [], "github", patterns)).toMatchObject({ kind: "create" });
+    expect(refRule(c("refs/heads/feature"), "dev", [], "github", patterns)).toMatchObject({ kind: "create" });
+    expect(refRule(c("refs/heads/feature/x", old), "dev", [], "github", [])).toEqual({ grant: "feature/x" });
+    expect(
+      refRule({ ...c("refs/heads/feature/x", old), newOid: ZERO_OID }, "dev", [], "github", patterns),
+    ).toMatchObject({
+      kind: "delete",
+    });
+    expect(refRule(c("refs/tags/feature/x"), "dev", [], "github", patterns)).toMatchObject({ kind: "tag" });
+  });
+
+  test("a host's report: only its own ok lines count, in the side-band's report channel, names as UTF-8", () => {
+    const report = `${pkt("unpack ok\n")}${pkt("ok refs/heads/feature/ação\n")}${pkt("ng refs/heads/feature/b already exists\n")}0000`;
+    const bytes = (text: string) => new TextEncoder().encode(text);
+    expect([...reportedRefs(bytes(report))]).toEqual(["refs/heads/feature/ação"]);
+    const banded = `${pkt("\x02remote: ok refs/heads/feature/b\n")}${pkt(`\x01${report}`)}0000`;
+    expect([...reportedRefs(bytes(banded))]).toEqual(["refs/heads/feature/ação"]);
+    expect(reportedRefs(bytes(`${pkt("\x02remote: ok refs/heads/feature/b\n")}0000`)).size).toBe(0);
+    expect(reportedRefs(bytes("not a report")).size).toBe(0);
+  });
+
+  test("pattern globs: a folder and /*, never the folder's own name or the default branch's", () => {
+    expect(matchesBranchGlob("feature/*", "feature/x")).toBe(true);
+    expect(matchesBranchGlob("feature/*", "feature/a/b")).toBe(true);
+    expect(matchesBranchGlob("feature/*", "feature/")).toBe(false);
+    expect(matchesBranchGlob("feature/*", "feature")).toBe(false);
+    expect(matchesBranchGlob("feature/*", "features/x")).toBe(false);
+    expect(matchesBranchGlob("feature", "feature/x")).toBe(false);
+    expect(patternFits(["feature/*"], "feature/x", "main")).toBe(true);
+    expect(patternFits(["feature/*"], "feature/x", "feature/main")).toBe(false);
+    expect(patternFits(["feature/*", "test/*"], "test/x", "feature/main")).toBe(true);
+    expect(patternFits([], "feature/x", "main")).toBe(false);
+  });
+
   test("the computer credential: valid, tampered, expired", () => {
     const claims = { orgId: "o", agentId: "a", sandboxId: "s", gen: 0, exp: Math.floor(Date.now() / 1000) + 60 };
     const token = issueGitToken(SECRET, claims);
@@ -305,6 +351,12 @@ function fakeGitHub(
     keep?: string[];
     /** Our GitHub App on acme (installation 5), without these permissions (asking for one is a 422). */
     app?: { lacks: string[] };
+    /** Rules that already guard names nobody has taken yet (`/rules/branches/<name>`). */
+    guarded?: Record<string, string[]>;
+    /** Names whose rules the host can't answer (503). */
+    rulesDown?: string[];
+    /** What the host's hooks say while it takes a push (side-band 2), before its report. */
+    progress?: string;
   } = {},
 ) {
   const calls: { url: string; method: string; auth: string | null; body: number; text?: string }[] = [];
@@ -327,13 +379,16 @@ function fakeGitHub(
     const branch = named("branches/");
     const rules = named("rules/branches/");
     const ref = named("git/refs/heads/");
-    const branches = options.branches ?? {};
+    options.branches ??= {};
+    const branches = options.branches;
     if ((branch !== null || rules !== null) && options.down) return new Response("unavailable", { status: 503 });
     if (branch !== null) {
       const b = branches[branch];
       return b ? Response.json({ name: branch, protected: b.protected === true }) : new Response("{}", { status: 404 });
     }
-    if (rules !== null) return Response.json((branches[rules]?.rules ?? []).map((type) => ({ type })));
+    if (rules !== null && options.rulesDown?.includes(rules)) return new Response("unavailable", { status: 503 });
+    if (rules !== null)
+      return Response.json((branches[rules]?.rules ?? options.guarded?.[rules] ?? []).map((type) => ({ type })));
     if (ref !== null && init?.method === "DELETE") {
       if (!branches[ref] || options.keep?.includes(ref)) return Response.json({ message: "no" }, { status: 422 });
       delete branches[ref];
@@ -346,10 +401,22 @@ function fakeGitHub(
     }
     if (url.endsWith("/git-upload-pack"))
       return new Response("0008NAK\n", { headers: { "content-type": "application/x-git-upload-pack-result" } });
-    if (url.endsWith("/git-receive-pack"))
-      return new Response("000eunpack ok\n0000", {
+    if (url.endsWith("/git-receive-pack")) {
+      // The host's report: a new branch lands unless it exists already (`ng`), as git's receive-pack says it.
+      const report = parseReceivePackRequest(init?.body as Uint8Array).commands.map((c) => {
+        const name = c.ref.slice("refs/heads/".length);
+        const taken = c.oldOid === ZERO_OID && name in branches;
+        if (c.oldOid === ZERO_OID && !taken) branches[name] = {};
+        return pkt(`${taken ? "ng" : "ok"} ${c.ref}${taken ? " already exists" : ""}\n`);
+      });
+      const reported = `${pkt("unpack ok\n")}${report.join("")}0000`;
+      const said = options.progress;
+      const chatter =
+        said === undefined ? "" : (said.match(/[\s\S]{1,60000}/g) ?? []).map((p) => pkt(`\x02${p}`)).join("");
+      return new Response(said === undefined ? reported : `${chatter}${pkt(`\x01${reported}`)}0000`, {
         headers: { "content-type": "application/x-git-receive-pack-result" },
       });
+    }
     const compare = /\/compare\/([0-9a-f]+)\.\.\.([0-9a-f]+)$/.exec(url);
     if (compare) return Response.json({ status: options.compare?.[`${compare[1]}...${compare[2]}`] ?? "diverged" });
     if (url.endsWith("/repos/acme/app")) return Response.json({ default_branch: options.defaultBranch ?? "main" });
@@ -1357,5 +1424,310 @@ describe("force push of an own branch (FORCE_PUSH_ASK)", () => {
     expect(receivePacks(w)).toBe(0);
     expect(await audits("git.force_push")).toHaveLength(0);
     expect(await push([OWN])).toContain("unpack ok");
+  });
+});
+
+describe("branches an agent created under FORCE_PUSH_BRANCHES", () => {
+  afterEach(() => {
+    setForcePushAsk(false);
+    setForcePushBranches([]);
+  });
+  const FEATURE = "refs/heads/feature/x";
+
+  /** A world with force pushes on and the patterns set; `fake` shapes the host (existing branches, default branch). */
+  async function rigged(patterns: string[] = ["feature/*", "test/*"], fake: Parameters<typeof fakeGitHub>[0] = {}) {
+    setForcePushAsk(true);
+    setForcePushBranches(patterns);
+    const w = await world(undefined, fakeGitHub({ branches: { "feature/theirs": {} }, ...fake }));
+    const t = await toolsOf(w);
+    const base = commitObject([], "base");
+    const work = commitObject([base.oid], "work");
+    /** A push of one ref from `old` to the commit `tip`. */
+    const push = async (ref: string, old: string, tip: { oid: string }, ...objects: Parameters<typeof packOf>[0]) =>
+      (
+        await w.call("acme/app.git/git-receive-pack", {
+          method: "POST",
+          body: pushBody([{ old, new: tip.oid, ref }], packOf(objects)),
+        })
+      ).text();
+    const ask = (branch = "feature/x") => t.invoke("request_force_push", { repo: "acme/app", branch, why: WHY });
+    /** What the proxy wrote down, as if another actor had pushed: a creation of `ref` by `actor`. */
+    const created = (ref: string, actor: string, to = work.oid, connectionId = w.connection.id) =>
+      f.db.insert(schema.auditLog).values({
+        orgId: f.org.id,
+        actorType: "agent",
+        actorId: actor,
+        action: "git.push",
+        targetType: "git_repo",
+        targetId: "acme/app",
+        details: { connectionId, refs: [{ ref, from: ZERO_OID, to }], landed: [ref], created: [ref] },
+      });
+    return { w, t, base, work, push, ask, created };
+  }
+  const created = async (ref: string) =>
+    (await audits("git.push")).filter((a) => (a.details.created as string[] | undefined)?.includes(ref));
+
+  test("default (no patterns) and force push switched off: only agentes/<handle>/…, a new feature/x is refused", async () => {
+    for (const on of [true, false]) {
+      setForcePushAsk(on);
+      setForcePushBranches(on ? [] : ["feature/*"]);
+      const w = await world();
+      const base = commitObject([], "base");
+      const out = await (
+        await w.call("acme/app.git/git-receive-pack", {
+          method: "POST",
+          body: pushBody([{ old: ZERO_OID, new: base.oid, ref: FEATURE }], packOf([base])),
+        })
+      ).text();
+      expect(out).toContain("agents create only branches agentes/dev/…");
+      expect(out).not.toContain("feature/*");
+      expect(receivePacks(w)).toBe(0);
+      await f.close();
+      f = undefined as unknown as Fixture;
+    }
+  });
+
+  test("patterns on: create and fast-forward feature/x and test/y with no card; other names are refused; the agent's own prefix is unchanged", async () => {
+    const { w, work, base, push } = await rigged();
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    expect(await created(FEATURE)).toHaveLength(1);
+    const more = commitObject([work.oid], "more");
+    expect(await push(FEATURE, work.oid, more, more)).toContain("ok refs/heads/feature/x");
+    expect(await push("refs/heads/test/y", ZERO_OID, base, base)).toContain("ok refs/heads/test/y");
+    expect(receivePacks(w)).toBe(3);
+    // Not under a pattern: refused as ever, and the refusal names what is allowed.
+    const other = await push("refs/heads/fix/z", ZERO_OID, base, base);
+    expect(other).toContain("agents create only branches agentes/dev/… or feature/* or test/*");
+    expect(await push("refs/heads/feature/", ZERO_OID, base, base)).toContain("agents push only to branches");
+    expect(await push("refs/heads/agentes/dev/own", ZERO_OID, base, base)).toContain("ok refs/heads/agentes/dev/own");
+    expect(receivePacks(w)).toBe(4);
+    // Creating what exists already is refused before GitHub hears of it, and a failed creation leaves no trail.
+    expect(await push("refs/heads/feature/theirs", ZERO_OID, base, base)).toContain("exists already");
+    expect(await created("refs/heads/feature/theirs")).toHaveLength(0);
+  });
+
+  test("a creation the host rejects is no creation: nothing is written down as the agent's", async () => {
+    const { w, base, push } = await rigged(["feature/*", "test/*"], {
+      branches: {},
+      // A hook printing the words of a report is progress, not a report.
+      progress: "remote: ok refs/heads/feature/race\n",
+    });
+    // The host took the branch between our look and the push: it answers 200 with `ng`.
+    const fetch = w.github.fetch;
+    let hidden = true;
+    (w.deps.upstream as { fetch: typeof globalThis.fetch }).fetch = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url = String(input);
+      if (hidden && url.includes("/branches/feature/race")) return new Response("{}", { status: 404 });
+      if (url.endsWith("git-receive-pack")) hidden = false;
+      return fetch(input, init);
+    }) as typeof globalThis.fetch;
+    const branches = w.github.options.branches as Record<string, object>;
+    branches["feature/race"] = {};
+    const out = await push("refs/heads/feature/race", ZERO_OID, base, base);
+    expect(out).toContain("ng refs/heads/feature/race already exists");
+    expect(await created("refs/heads/feature/race")).toHaveLength(0);
+  });
+
+  test("provenance: someone else's feature/x, or one another agent created later, is never the agent's", async () => {
+    const { w, t, base, work, push, ask, created: wrote } = await rigged();
+    // A branch a person made (no trail): a push needs request_branch_push, a force push cannot even be asked for.
+    const theirs = commitObject([base.oid], "theirs");
+    const out = await push("refs/heads/feature/theirs", base.oid, theirs, theirs);
+    expect(out).toContain("not your branch (ask with request_branch_push)");
+    expect(answered(await ask("feature/theirs")).isError).toBe(true);
+    // The agent made feature/x, then another agent made it again after a delete: the later creator wins.
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    await wrote(FEATURE, crypto.randomUUID());
+    const more = commitObject([work.oid], "more");
+    expect(await push(FEATURE, work.oid, more, more)).toContain("not your branch");
+    expect(answered(await ask()).isError).toBe(true);
+    expect(receivePacks(w)).toBe(1);
+    // The same name in another repository is another branch: its trail is kept by repository.
+    await f.db
+      .update(schema.auditLog)
+      .set({ targetId: "acme/other" })
+      .where(and(eq(schema.auditLog.action, "git.push"), eq(schema.auditLog.actorId, f.agent.id)));
+    expect(answered(await ask()).isError).toBe(true);
+    expect(t.ctx.agentId).toBe(f.agent.id);
+  });
+
+  test("a branch rebuilt outside our proxy is no longer the agent's: the tip must be the one we saw land, or built on it", async () => {
+    const { w, base, work, push, ask } = await rigged(["feature/*"], { compare: {} });
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    const recreated = commitObject([], "someone started over");
+    const out = await push(FEATURE, recreated.oid, work, work);
+    expect(out).toContain("not your branch");
+    // A person's commit on top of ours leaves it the agent's (GitHub says the tip is ahead of what we saw).
+    const onTop = commitObject([work.oid], "a reviewer's fix");
+    w.github.options.compare = { [`${work.oid}...${onTop.oid}`]: "ahead" };
+    const mine = commitObject([onTop.oid], "mine");
+    expect(await push(FEATURE, onTop.oid, mine, mine)).toContain("ok refs/heads/feature/x");
+    expect(asked(await ask()).title).toContain("feature/x");
+  });
+
+  test("never the default or a protected branch, and a pattern that matches the default branch's name is no pattern there", async () => {
+    const protectedOne = await rigged(["feature/*"], { branches: { "feature/prot": { protected: true } } });
+    await protectedOne.created("refs/heads/feature/prot", f.agent.id);
+    const [oldTip, newTip] = [commitObject([], "old"), commitObject([], "new")];
+    expect(await protectedOne.push("refs/heads/feature/prot", oldTip.oid, newTip, newTip)).toContain("not your branch");
+    const refused = answered(await protectedOne.ask("feature/prot"));
+    expect(refused.isError).toBe(true);
+    expect(refused.content).toContain("protected");
+    await f.close();
+    f = undefined as unknown as Fixture;
+    // The repository's default branch is feature/main: the pattern would reach it, so it reaches nothing here.
+    const odd = await rigged(["feature/*"], { defaultBranch: "feature/main", branches: { "feature/main": {} } });
+    const base = commitObject([], "base");
+    expect(await odd.push(FEATURE, ZERO_OID, base, base)).toContain("agents create only branches");
+    await odd.created("refs/heads/feature/main", f.agent.id);
+    expect(answered(await odd.ask("feature/main")).isError).toBe(true);
+    expect(receivePacks(odd.w)).toBe(0);
+  });
+
+  test("rebase workflow: create, push, upstream moves, force push needs a card, spent once, a new push asks again", async () => {
+    const { w, t, base, work, push, ask } = await rigged();
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    // Upstream moved; the agent rebased onto it: a rewritten history, not a fast-forward.
+    const moved = commitObject([base.oid], "upstream moved");
+    const rebased = commitObject([moved.oid], "work, rebased");
+    expect(await push(FEATURE, work.oid, rebased, moved, rebased)).toContain(
+      "not a fast-forward (ask with request_force_push, then push again)",
+    );
+    const request = asked(await ask());
+    expect(request).toMatchObject({
+      title: "Forçar o envio de feature/x em acme/app (uma vez)",
+      scope: "github:git.write",
+      approveAlways: null,
+    });
+    expect(request.detail ?? "").toContain("git.push");
+    // Asking alone lets nothing through; the approval lets this one push go.
+    expect(await push(FEATURE, work.oid, rebased, moved, rebased)).toContain("not a fast-forward");
+    await t.decide(request.id);
+    expect((await t.runApproved(request.id)).content).toContain("Approved: force-push feature/x");
+    expect(await push(FEATURE, work.oid, rebased, moved, rebased)).toContain("ok refs/heads/feature/x");
+    const pushed = (await audits("git.push")).find((a) => a.details.forceApprovals);
+    expect(pushed?.details.forceApprovals).toEqual([request.id]);
+    expect(((pushed?.details.refs ?? []) as { from: string; to: string }[]).at(0)).toMatchObject({
+      from: work.oid,
+      to: rebased.oid,
+    });
+    // The trail follows the branch: the tip now is the rebased one, and the same approval is spent.
+    const again = commitObject([moved.oid], "work, rebased again");
+    expect(await push(FEATURE, rebased.oid, again, again)).toContain("ask with request_force_push");
+    const second = asked(await ask());
+    await t.decide(second.id);
+    expect(await push(FEATURE, rebased.oid, again, again)).toContain("ok refs/heads/feature/x");
+    expect((await audits("git.force_push")).map((a) => a.details.approvalId)).toEqual([request.id, second.id]);
+    expect(receivePacks(w)).toBe(3);
+  });
+
+  test("the approval is the same as ever: no level, saved rule or expiry changes it, and it is for that branch and repository alone", async () => {
+    const { w, t, base, work, push, ask } = await rigged();
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    const rewritten = commitObject([base.oid], "rewritten");
+    const force = () => push(FEATURE, work.oid, rewritten, rewritten);
+    await f.db.update(schema.agents).set({ approvalsLevel: "never" }).where(eq(schema.agents.id, f.agent.id));
+    const request = asked(await ask());
+    expect(request.approveAlways).toBeNull();
+    await f.db.insert(schema.approvalRules).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      connectionId: w.connection.id,
+      tool: "request_force_push",
+      action: "",
+    });
+    expect(await force()).toContain("not a fast-forward");
+    await t.decide(request.id);
+    // Another branch of the agent's is not covered; an approval older than 15 minutes is no grant.
+    expect(await push("refs/heads/feature/other", ZERO_OID, base, base)).toContain("ok");
+    await f.db
+      .update(schema.approvals)
+      .set({ decidedAt: new Date(Date.now() - 16 * 60_000) })
+      .where(eq(schema.approvals.id, request.id));
+    expect(await force()).toContain("not a fast-forward");
+    await f.db
+      .update(schema.approvals)
+      .set({ decidedAt: new Date(Date.now() - 14 * 60_000) })
+      .where(eq(schema.approvals.id, request.id));
+    expect(await force()).toContain("ok refs/heads/feature/x");
+    // The workspace turning force pushes off takes the patterns with it: no tool, and a new feature/ branch is refused.
+    await setSensitiveOperations(f.db, f.owner.id, f.org.id, { forcePushAsk: false });
+    expect(answered(await ask()).isError).toBe(true);
+    expect(await push("refs/heads/feature/late", ZERO_OID, base, base)).toContain("agents create only branches");
+  });
+
+  test("the trail is the agent's alone: another agent's later push, or a creation on another connection, ends it", async () => {
+    const { w, base, work, push, ask, created: wrote } = await rigged();
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    const more = commitObject([work.oid], "more");
+    // Another agent pushed there after (a person had granted it, and no pattern was on to read the host's report): the
+    // branch is no longer the creator's to ask about, landed or not.
+    await f.db.insert(schema.auditLog).values({
+      orgId: f.org.id,
+      actorType: "agent",
+      actorId: crypto.randomUUID(),
+      action: "git.push",
+      targetType: "git_repo",
+      targetId: "acme/app",
+      details: {
+        connectionId: w.connection.id,
+        refs: [{ ref: FEATURE, from: work.oid, to: more.oid }],
+      },
+    });
+    const evenMore = commitObject([more.oid], "even more");
+    expect(await push(FEATURE, more.oid, evenMore, evenMore)).toContain("not your branch");
+    expect(answered(await ask()).isError).toBe(true);
+    // The same repository name behind another connection (another server) is another repository.
+    await wrote("refs/heads/feature/y", f.agent.id, work.oid, crypto.randomUUID());
+    expect(answered(await ask("feature/y")).isError).toBe(true);
+    expect(await push("refs/heads/feature/y", work.oid, more, more)).toContain("not your branch");
+  });
+
+  test("a name a ruleset already guards can't be created, and a hook's long chatter is relayed and records nothing", async () => {
+    const guarded = await rigged(["feature/*"], { guarded: { "feature/ruled": ["pull_request"] } });
+    const base = commitObject([], "base");
+    const out = await guarded.push("refs/heads/feature/ruled", ZERO_OID, base, base);
+    expect(out).toContain("feature/ruled is guarded by a rule on GitHub");
+    expect(receivePacks(guarded.w)).toBe(0);
+    await f.close();
+    f = undefined as unknown as Fixture;
+    const flaky = await rigged(["feature/*"], { rulesDown: ["feature/flaky"] });
+    const first = commitObject([], "first");
+    expect(await flaky.push("refs/heads/feature/flaky", ZERO_OID, first, first)).toContain("didn't answer");
+    expect(receivePacks(flaky.w)).toBe(0);
+    await f.close();
+    f = undefined as unknown as Fixture;
+    const chatty = await rigged(["feature/*"], { progress: "x".repeat(1_200_000) });
+    const seed = commitObject([], "seed");
+    const answer = await chatty.push(FEATURE, ZERO_OID, seed, seed);
+    expect(answer).toContain("ok refs/heads/feature/x");
+    expect(answer.length).toBeGreaterThan(1_200_000);
+    expect(await created(FEATURE)).toHaveLength(0);
+  });
+
+  test("a push of two branches, one the agent didn't create, goes nowhere and spends nothing", async () => {
+    const { w, t, base, work, push, ask } = await rigged();
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    const request = asked(await ask());
+    await t.decide(request.id);
+    const rewritten = commitObject([base.oid], "rewritten");
+    const both = await (
+      await w.call("acme/app.git/git-receive-pack", {
+        method: "POST",
+        body: pushBody(
+          [
+            { old: work.oid, new: rewritten.oid, ref: FEATURE },
+            { old: work.oid, new: rewritten.oid, ref: "refs/heads/feature/theirs" },
+          ],
+          packOf([rewritten]),
+        ),
+      })
+    ).text();
+    expect(both).toContain("not your branch");
+    expect(receivePacks(w)).toBe(1);
+    expect(await audits("git.force_push")).toHaveLength(0);
   });
 });

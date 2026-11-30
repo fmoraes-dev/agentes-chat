@@ -1280,6 +1280,31 @@ export const envVars = {
       'Whether an agent may force-push its own branch (`agentes/<handle>/…`) through the git proxy. `false` (default): never, a push must be a fast-forward. `true`: the agent asks with `request_force_push` and a person approves each push, with no "Aprovar sempre" and no approvals level that lifts it; the approval covers one push of that branch for 15 minutes. Someone else\'s branch, the default and protected branches, `--mirror`, `--all`, `--prune` and deleting a branch stay refused either way, and a direct remote (not our git proxy) is not governed by it. The server holds the setting alone: a runner needs nothing set.',
     section: "Connectors",
   },
+  FORCE_PUSH_BRANCHES: {
+    schema: z
+      .string()
+      .optional()
+      .transform((value) =>
+        (value ?? "")
+          .split(",")
+          .map((entry) => entry.trim())
+          .filter(Boolean),
+      )
+      .pipe(
+        z.array(
+          z
+            .string()
+            .regex(
+              /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)*\/\*$/,
+              "must be a folder followed by /*, like feature/* (separate several with commas)",
+            ),
+        ),
+      ),
+    description:
+      "Besides `agentes/<handle>/…`, the folders whose branches an agent may create, push to and force-push when it created them (with `FORCE_PUSH_ASK`, and only while the workspace's force push switch is on). Separated by commas, each a folder and `/*`, like `feature/*,test/*`; no other pattern, no regex. A branch belongs to the agent only if our git proxy saw that agent create it: someone else's branch with the same name, or one made outside the proxy, never does. A force push still needs a person's approval every time, and the default branch, protected branches (and any pattern that would match the repository's default branch name), tags, `--mirror`, `--all`, `--prune` and deleting a branch stay refused. Unset (default): only `agentes/<handle>/…`. The server holds the setting alone, but the computers' runners must be on a version that lets a force push through to the proxy.",
+    section: "Connectors",
+    example: "feature/*,test/*",
+  },
   DESKTOP_RELEASES_TOKEN: {
     schema: z.string().optional(),
     description:

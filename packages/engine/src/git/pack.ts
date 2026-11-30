@@ -241,3 +241,38 @@ export const pkt = (line: string) => {
   const bytes = new TextEncoder().encode(line);
   return `${(bytes.length + 4).toString(16).padStart(4, "0")}${line}`;
 };
+
+/**
+ * The refs a host's answer to a push says it took (`ok <ref>` in its report-status). The answer is pkt-lines, the
+ * report inside side-band 1 when asked: progress and hook output (bands 2 and 3) are never read as the report, so
+ * nothing a hook prints can pass for one. Names are read as UTF-8.
+ */
+export function reportedRefs(answer: Uint8Array): Set<string> {
+  const text = new TextDecoder();
+  const pktLines = (data: Uint8Array) => {
+    const lines: Uint8Array[] = [];
+    for (let pos = 0; pos + 4 <= data.length; ) {
+      const hex = text.decode(data.subarray(pos, pos + 4));
+      if (!/^[0-9a-f]{4}$/i.test(hex)) break;
+      const len = Number.parseInt(hex, 16);
+      if (len === 0) pos += 4;
+      else if (len < 4 || pos + len > data.length) break;
+      else {
+        lines.push(data.subarray(pos + 4, pos + len));
+        pos += len;
+      }
+    }
+    return lines;
+  };
+  const outer = pktLines(answer);
+  // Side-band: the band 1 payloads together are the report's own pkt-lines. Without it the lines are the report
+  // (they start with a letter, never with a band number).
+  const banded = outer.some((l) => l[0] === 1 || l[0] === 2 || l[0] === 3);
+  const lines = banded ? pktLines(Buffer.concat(outer.filter((l) => l[0] === 1).map((l) => l.subarray(1)))) : outer;
+  return new Set(
+    lines.flatMap((l) => {
+      const m = /^ok (.+?)\n?$/.exec(text.decode(l));
+      return m ? [m[1] as string] : [];
+    }),
+  );
+}
