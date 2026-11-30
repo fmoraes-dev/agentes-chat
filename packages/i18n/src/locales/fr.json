@@ -4206,7 +4206,7 @@
     "ownAgents_other": "{{count}} agents ont leur propre choix et ne changent pas.",
     "envFiles": {
       "label": "Fichiers .env : toujours demander",
-      "help": "Le fichier .env d’un projet demande à une personne à chaque fois, au lieu d’être refusé comme une clé. Désactivé, les agents ne peuvent ni le lire ni y écrire. Ce choix l’emporte sur la valeur par défaut du serveur."
+      "help": "Le fichier .env d’un projet demande à une personne à chaque fois. Désactivé, les règles d’origine s’appliquent : une commande qui le nomme est refusée comme une clé, et les outils de fichiers ne demandent rien. Ce choix l’emporte sur la valeur par défaut du serveur."
     },
     "forcePush": {
       "label": "Force push : toujours demander",

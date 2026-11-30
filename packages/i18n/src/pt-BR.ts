@@ -4368,7 +4368,7 @@ export const ptBR = {
     /** Configurações → Aprovações, abaixo do nível do workspace: arquivos .env e force push, cada um um interruptor (adendo da ADR 0173). */
     envFiles: {
       label: "Arquivos .env: perguntar sempre",
-      help: "Um arquivo .env de um projeto pergunta a uma pessoa toda vez, em vez de ser recusado como uma chave. Desligado, os agentes não leem nem escrevem nele. Esta escolha vale mais que o padrão do servidor.",
+      help: "Um arquivo .env de um projeto pergunta a uma pessoa toda vez. Desligado, valem as regras originais: um comando que cita o arquivo é recusado como uma chave, e as ferramentas de arquivo não perguntam. Esta escolha vale mais que o padrão do servidor.",
     },
     forcePush: {
       label: "Force push: perguntar sempre",

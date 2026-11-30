@@ -4070,7 +4070,7 @@
     "ownAgents_other": "{{count}} Agenten haben eine eigene Wahl und ändern sich nicht.",
     "envFiles": {
       "label": "Env-Dateien: immer fragen",
-      "help": "Eine .env-Datei eines Projekts fragt jedes Mal eine Person, statt wie ein Schlüssel abgelehnt zu werden. Aus: Agenten können sie weder lesen noch schreiben. Diese Wahl geht vor dem Standard des Servers."
+      "help": "Die .env-Datei eines Projekts fragt jedes Mal eine Person. Aus, gelten die ursprünglichen Regeln: Ein Befehl, der sie nennt, wird wie ein Schlüssel abgelehnt, und die Dateitools fragen nicht. Diese Wahl geht vor dem Standard des Servers."
     },
     "forcePush": {
       "label": "Force-Push: immer fragen",
