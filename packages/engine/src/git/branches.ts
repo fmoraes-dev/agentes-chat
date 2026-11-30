@@ -13,7 +13,7 @@ import { type AppPermissions, appTokenForRepo, type GitHubAppConfig, type GitHub
 import { type GitHostId, gitToolName, parseRepoRef, repoRefName, tokenOfSecret } from "./hosts";
 
 export { branchFacts, branchPath, githubHeaders } from "./hosts/github";
-export { type BranchBlock, type BranchFact, type BranchFacts, branchBlock } from "./hosts/types";
+export { type BranchBlock, type BranchFact, type BranchFacts, branchBlock, guardedWhenMissing } from "./hosts/types";
 
 const { agents, approvalRules, approvals, auditLog } = schema;
 
@@ -247,3 +247,50 @@ export async function claimForcePush(
     return true;
   });
 }
+
+/**
+ * What the proxy saw of a branch under the server's patterns (`FORCE_PUSH_BRANCHES`, ADR 0024 addendum), from its
+ * `git.push` entries on one connection and repository: who created it (the latest push that lists the ref in
+ * `created`: a creation the host confirmed), the tip the proxy last saw land there and the author of the latest push
+ * that named it. A branch is the agent's only while that latest push is the agent's too: a later push by another agent
+ * (granted by a person) makes it theirs to ask about. Names prove nothing: a branch made by a person, outside the
+ * proxy, has no creator at all.
+ */
+export async function branchTrail(
+  db: Executor,
+  at: { orgId: string; connectionId: string; repo: string },
+  ref: string,
+): Promise<{ creatorId: string | null; lastId: string | null; tip: string | null }> {
+  const latest = async (contains: Record<string, unknown>) => {
+    const [row] = await db
+      .select({ actorId: auditLog.actorId, details: auditLog.details })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.orgId, at.orgId),
+          eq(auditLog.action, "git.push"),
+          eq(auditLog.targetId, at.repo),
+          sql`${auditLog.details} @> ${JSON.stringify({ connectionId: at.connectionId, ...contains })}::jsonb`,
+        ),
+      )
+      .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
+      .limit(1);
+    return row;
+  };
+  const made = await latest({ created: [ref] });
+  const last = await latest({ landed: [ref] });
+  // Any later push the proxy let through there counts, landed or not (a push read with no pattern on, an answer too
+  // long to read): an outcome it doesn't know is not "nothing changed".
+  const lastAny = await latest({ refs: [{ ref }] });
+  const refs = Array.isArray(last?.details.refs) ? (last.details.refs as { ref?: unknown; to?: unknown }[]) : [];
+  const tip = refs.find((r) => r.ref === ref)?.to;
+  return {
+    creatorId: made?.actorId ?? null,
+    lastId: lastAny?.actorId ?? null,
+    tip: typeof tip === "string" ? tip : null,
+  };
+}
+
+/** Whether the proxy saw `agentId` create the branch and no one else push there since: the agent's to ask about. */
+export const trailIsAgents = (trail: Awaited<ReturnType<typeof branchTrail>>, agentId: string) =>
+  trail.creatorId === agentId && trail.lastId === agentId && trail.tip !== null;

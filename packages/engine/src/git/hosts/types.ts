@@ -98,7 +98,7 @@ export const basic = (login: string) => `Basic ${Buffer.from(login).toString("ba
  * A branch as its host has it: missing (no branch by that exact name), or whether it is protected and the rules that
  * guard it (GitHub's rulesets by type; `push` and `deletion` where a host says only that much).
  */
-export type BranchFact = { exists: false } | { exists: true; protected: boolean; rules: string[] };
+export type BranchFact = { exists: false; rules?: string[] } | { exists: true; protected: boolean; rules: string[] };
 
 export interface BranchFacts {
   defaultBranch: string;
@@ -109,6 +109,12 @@ export interface BranchFacts {
 const UPDATE_NEUTRAL_RULES = new Set(["creation", "deletion", "non_fast_forward"]);
 
 export type BranchBlock = "missing" | "default" | "protected";
+
+/** A branch that doesn't exist yet but whose name a ruleset already guards (GitHub tells; other hosts say nothing). */
+export const guardedWhenMissing = (facts: BranchFacts, branch: string) => {
+  const fact = facts.branches.get(branch);
+  return !fact?.exists && (fact?.rules ?? []).some((r) => !UPDATE_NEUTRAL_RULES.has(r));
+};
 
 /**
  * What keeps agents off this branch, or null: missing, the default branch, or protected (classic protection, or a

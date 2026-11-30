@@ -5,7 +5,7 @@ import { connectorScope } from "../connectors/catalog";
 import { activeConnections, type ConnectorConnection, type ConnectorDeps } from "../connectors/connections";
 import { ago } from "../context";
 import { publishChannelEvent } from "../events";
-import { forcePushAsk } from "../force-push";
+import { forcePushAsk, forcePushPatterns, patternFits } from "../force-push";
 import { computerPreparing } from "../machine-provisioning";
 import { missionOfRun } from "../mission-context";
 import { isRightHand } from "../right-hand";
@@ -18,9 +18,11 @@ import type { CallCheck, ToolContext, ToolDefinition, ToolOutput, ToolSource } f
 import {
   type BranchBlock,
   branchBlock,
+  branchTrail,
   githubToken,
   hostConnectionToken,
   pushGrantKeyOf,
+  trailIsAgents,
   validBranch,
 } from "./branches";
 import type { GitHubAppConfig } from "./github-app";
@@ -150,10 +152,11 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
       const connected = teamGitConnections(await activeConnections(ctx.db, ctx.orgId));
       if (connected.length === 0) return [];
       const forcePush = await forcePushAsk(ctx.db, ctx.orgId);
+      const patterns = await forcePushPatterns(ctx.db, ctx.orgId);
       return [
         listTool(),
         waitTool(),
-        ...connected.flatMap(({ host, connection }) => toolsOn(host, connection, forcePush)),
+        ...connected.flatMap(({ host, connection }) => toolsOn(host, connection, forcePush, patterns)),
       ];
     },
   };
@@ -274,7 +277,12 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
     };
   }
 
-  function toolsOn(host: GitHost, connection: ConnectorConnection, forcePush: boolean): ToolDefinition[] {
+  function toolsOn(
+    host: GitHost,
+    connection: ConnectorConnection,
+    forcePush: boolean,
+    forcePatterns: readonly string[],
+  ): ToolDefinition[] {
     {
       const named = (verb: GitVerb) => gitToolName(host.id, verb);
       const scopeOf = (verb: GitVerb) => connectorScope(host.id, GIT_TOOL_SCOPES[verb]);
@@ -392,13 +400,37 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
         }
         const self = await getAgentCached(c.db, c.orgId, c.agentId);
         const handle = self?.handle ?? "";
-        if (![handle, ...(self?.previousHandles ?? [])].some((h) => branch.startsWith(`agentes/${h}/`))) {
-          return {
-            ok: false,
-            message: `${branch} isn't your own branch (yours: agentes/${handle}/…). A force push is only for your own branches; for someone else's, ask with ${named("request_branch_push")} (fast-forward only).`,
-          };
+        if ([handle, ...(self?.previousHandles ?? [])].some((h) => branch.startsWith(`agentes/${h}/`)))
+          return { ok: true };
+        // Besides agentes/<handle>/…, a branch under the server's patterns that this agent created through the proxy.
+        const patterns = await forcePushPatterns(c.db, c.orgId);
+        const repo = repoOf(input.repo);
+        if (repo && patternFits(patterns, branch, "")) {
+          const trail = await branchTrail(
+            c.db,
+            { orgId: c.orgId, connectionId: connection.id, repo: repo.name },
+            `refs/heads/${branch}`,
+          );
+          // Whether the tip now is still the one the proxy saw is read on the push itself: only then is it known.
+          if (trailIsAgents(trail, c.agentId)) {
+            const facts = await factsOf(c, repo, [branch]);
+            if (typeof facts === "string") return { ok: false, message: facts };
+            const block = patternFits(patterns, branch, facts.defaultBranch)
+              ? branchBlock(facts, branch, false)
+              : "default";
+            if (block) {
+              return {
+                ok: false,
+                message: `${branch} is ${blocked(block, host)}: a force push never goes there. Push to agentes/${handle}/<topic> and open a ${host.request}.`,
+              };
+            }
+            return { ok: true };
+          }
         }
-        return { ok: true };
+        return {
+          ok: false,
+          message: `${branch} isn't your own branch (yours: ${[`agentes/${handle}/…`, ...patterns.map((g) => `${g} branches you created`)].join(", ")}). A force push is only for your own branches; for someone else's, ask with ${named("request_branch_push")} (fast-forward only).`,
+        };
       };
       const all: ToolDefinition[] = [
         {
@@ -642,7 +674,7 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
         },
         {
           name: named("request_force_push"),
-          description: `Ask a person to let you force-push one of your own branches (agentes/<your handle>/…), for example after a rebase. Every push needs its own approval, which covers one push of that branch for 15 minutes: once they approve, push again with git (--force-with-lease). Never someone else's branch, the default one or a protected one.`,
+          description: `Ask a person to let you force-push one of your own branches (agentes/<your handle>/…${forcePatterns.length > 0 ? `, or a branch under ${forcePatterns.join(", ")} that you created by pushing it through here` : ""}), for example after a rebase. Every push needs its own approval, which covers one push of that branch for 15 minutes: once they approve, push again with git (--force-with-lease). Never someone else's branch, the default one or a protected one.`,
           scope: scopeOf("request_force_push"),
           connectionId: connection.id,
           connector: { key: host.id, via: "native", tool: named("request_force_push") },
@@ -657,6 +689,9 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
           },
           describe: (input) => ({
             title: `Forçar o envio de ${str(input.branch)} em ${str(input.repo)} (uma vez)`,
+            // The rebased commit isn't on the server yet, so what it replaces is read afterwards, in the push's audit entry.
+            detail:
+              "Reescreve o branch no servidor. Os commits substituídos e os novos ficam no registro do push (git.push: de → para).",
           }),
           checkCall: forceCheck,
           // The approval is the grant: the proxy reads it on the next push and spends it.

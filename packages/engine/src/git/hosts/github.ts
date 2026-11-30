@@ -38,19 +38,26 @@ export async function branchFacts(
       get(`/rules/branches/${branchPath(name)}`),
     ]);
     if (!branch || !rules) return null;
-    // A renamed branch answers with a redirect to its new name.
-    if (branch.status === 404 || (branch.status >= 300 && branch.status < 400)) return { exists: false };
+    /** The rule types that guard this name, or null when the answer isn't one. */
+    const typesOf = async () => {
+      if (rules.ok) {
+        const list = await json(rules);
+        return Array.isArray(list) ? list.map((r) => String((r as { type?: unknown } | null)?.type ?? "")) : null;
+      }
+      return (rules.status === 403 || rules.status === 404) && !limited(rules) ? [] : null;
+    };
+    // A renamed branch answers with a redirect to its new name. A name that isn't taken may still be guarded by a
+    // ruleset, which whoever would create it reads (`guardedWhenMissing`); an answer that isn't one is no answer.
+    if (branch.status === 404 || (branch.status >= 300 && branch.status < 400)) {
+      const types = await typesOf();
+      return types === null ? null : { exists: false, ...(types.length > 0 ? { rules: types } : {}) };
+    }
     if (!branch.ok) return null;
     const body = (await json(branch)) as { name?: unknown; protected?: unknown } | null;
     if (!body) return null;
     if (body.name !== name) return { exists: false };
-    let types: string[];
-    if (rules.ok) {
-      const list = await json(rules);
-      if (!Array.isArray(list)) return null;
-      types = list.map((r) => String((r as { type?: unknown } | null)?.type ?? ""));
-    } else if ((rules.status === 403 || rules.status === 404) && !limited(rules)) types = [];
-    else return null;
+    const types = await typesOf();
+    if (types === null) return null;
     return { exists: true, protected: body.protected === true, rules: types };
   };
   const info = get("").then(async (res) => (res?.ok ? ((await json(res)) as { default_branch?: unknown }) : null));
