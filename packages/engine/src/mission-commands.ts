@@ -12,7 +12,9 @@ import {
   commandOf,
   deniedMessage,
   ELEVATION_HELD,
+  ENV_ASK_MESSAGE,
   elevationOnly,
+  envFileCall,
   forbiddenReason,
   inlineCodeCall,
   NO_TERMINAL_COMMANDS,
@@ -369,10 +371,13 @@ export async function handlePermissionPrompt(
   if (scope && readOnlyCall(tool, input, scope)) return allow();
   if (mission.status !== "active" && mission.status !== "awaiting_close")
     return deny("The plan isn't approved yet: only read for now.", "plan");
+  // An env file always asks (ADR 0173, addendum): no rule of the mission or the agent, no mode and no judge lets it
+  // through, and its card offers no "Aprovar sempre" (no rules, no kind).
+  const env = envFileCall(tool, input, scope ?? undefined);
   // "Aprovar sempre nesta missão" covers it.
-  if (allowedBy(await missionAllowRules(deps.db, mission.id), tool, input)) return allow();
+  if (!env && allowedBy(await missionAllowRules(deps.db, mission.id), tool, input)) return allow();
   // "Aprovar sempre para o agente" covers its kind (never the deny list, a push, a secret or what code refuses).
-  const agentKind = agentCommandKind(tool, input, scope);
+  const agentKind = env ? null : agentCommandKind(tool, input, scope);
   if (agentKind && (await agentCommandRule(deps.db, mission, agentKind))) return allow();
   const recent = (await readPrompts(deps.db, mission.id)).filter((p) => p.taskId === task.id);
   // Asked again while the card is open (Claude Code retries): the same card.
@@ -380,11 +385,11 @@ export async function handlePermissionPrompt(
   if (open) return JSON.stringify({ status: "pending", request_id: open.id });
   const mode = commandApprovalOf(mission.commandApproval);
   // Code given inline to an interpreter is never allowed without a person, whatever the mission's setting.
-  if (mode === "never" && !inlineCodeCall(tool, input)) {
+  if (mode === "never" && !env && !inlineCodeCall(tool, input)) {
     await autoApproved(deps, mission, task, { tool, command }, "never", null);
     return allow();
   }
-  if (mode === "low_risk_auto" && forbiddenReason(tool, input, scope ?? NO_SCOPE) === null) {
+  if (mode === "low_risk_auto" && !env && forbiddenReason(tool, input, scope ?? NO_SCOPE) === null) {
     const p = await commandLowRisk(deps, mission, { tool, command });
     if (p !== null && p >= LOW_RISK_THRESHOLD) {
       await autoApproved(deps, mission, task, { tool, command }, "low_risk", p);
@@ -399,7 +404,7 @@ export async function handlePermissionPrompt(
     );
   }
   const promptId = crypto.randomUUID();
-  const rules = rulesFor(tool, input);
+  const rules = env ? [] : rulesFor(tool, input);
   const shown = cutText(noMentions(command), TASK_LIMITS.denial * 2);
   const message = await deps.db.transaction(async (tx) => {
     await recordMissionEvent(tx, mission, "command_prompt", {
@@ -474,6 +479,10 @@ export async function decideCommand(
       p.state === "expired" ? "Nobody answered in time, so the command was denied." : "Already answered",
       p.state === "expired" ? "mission.command_expired" : "mission.command_decided",
     );
+  }
+  // An env file's card keeps nothing (`handlePermissionPrompt`): it asks again the next time.
+  if (decision === "always" && p.rules.length === 0) {
+    throw new ConflictError("This command always asks", "approval.always_unavailable");
   }
   if (decision === "agent") {
     // Only who decides the agent's approvals keeps something for it everywhere (its owner, `approve_actions`).
@@ -665,6 +674,9 @@ export function runPermissionPrompt(
       "off",
     );
   }
+  // An env file asks a person every time, whatever the agent's level: nobody answers a card here, so the agent is
+  // sent to the tools that open one (`read_file`, `write_file`, `run_code`: `asksAlways`).
+  if (envFileCall(tool, input, scope ?? undefined)) return deny(ENV_ASK_MESSAGE, "asks");
   const reason = badActorReason(tool, input, scope ?? NO_SCOPE);
   const lifted = reason === null ? null : badActorReason(tool, input, scope ?? NO_SCOPE, { elevated: true });
   if (elevationOnly(reason, lifted)) {

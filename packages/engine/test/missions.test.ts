@@ -1383,6 +1383,70 @@ describe("missions (ADR 0029)", () => {
       expect(commands.find((c) => c.id === outside.request_id)?.agentKind).toBeNull();
     });
 
+    test("an env file always asks: no rule, kind or mode lets it through, its card offers no Aprovar sempre", async () => {
+      const { view, main, prompt: ask } = await working();
+      const prompt = (args: Record<string, unknown>) =>
+        ask(main.taskId, { ...args, scope: { cwd: "/w/app", folders: ["/w/app"], home: "/w" } });
+      const bash = (command: string) => ({ tool_name: "Bash", input: { command } });
+      // A rule of the mission, one the agent keeps for good, and the mission's "never ask" covering the program.
+      const build = await prompt(bash("swift build"));
+      await decideCommand(md(), f.owner.id, f.org.id, view.id, build.request_id as string, "always");
+      const gh = await prompt(bash("gh issue create --title x"));
+      await decideCommand(md(), f.owner.id, f.org.id, view.id, gh.request_id as string, "agent");
+      expect(await prompt(bash("swift build --release"))).toEqual({ behavior: "allow" });
+      await setCommandApproval(md(), f.owner.id, f.org.id, view.id, "never");
+      expect(await prompt(bash("swift test"))).toEqual({ behavior: "allow" });
+      // Each of these names an env file: a card, every time, whatever covers the rest of the command.
+      const calls = [
+        bash("swift build --env-file .env"),
+        bash("gh issue create --title x --body-file api/.env.local"),
+        bash("cat .env"),
+        { tool_name: "Read", input: { file_path: "/w/app/.env.production" } },
+        { tool_name: "Edit", input: { file_path: "/w/app/.env", old_string: "A=1", new_string: "A=2" } },
+      ];
+      const ids: string[] = [];
+      for (const args of calls) {
+        const asked = await prompt(args);
+        expect([args, asked]).toEqual([args, { status: "pending", request_id: expect.any(String) }]);
+        ids.push(asked.request_id as string);
+      }
+      const cards = (await listMissionCommands(md(), f.owner.id, f.org.id, view.id)).commands.filter((c) =>
+        ids.includes(c.id),
+      );
+      expect(cards).toHaveLength(calls.length);
+      for (const card of cards) expect(card).toMatchObject({ state: "pending", rules: [], agentKind: null });
+      // The person can allow it or refuse it, not keep it: a rule would cover the next one unasked.
+      await expect(
+        decideCommand(md(), f.owner.id, f.org.id, view.id, ids[0] as string, "always"),
+      ).rejects.toMatchObject({ code: "approval.always_unavailable" });
+      await expect(decideCommand(md(), f.owner.id, f.org.id, view.id, ids[0] as string, "agent")).rejects.toMatchObject(
+        { code: "approval.always_unavailable" },
+      );
+      expect(await decideCommand(md(), f.owner.id, f.org.id, view.id, ids[0] as string, "allow")).toMatchObject({
+        state: "allowed",
+        always: false,
+        forAgent: false,
+      });
+      expect(await ask(main.taskId, { request_id: ids[0] })).toEqual({ behavior: "allow" });
+      expect(await decideCommand(md(), f.owner.id, f.org.id, view.id, ids[1] as string, "deny")).toMatchObject({
+        state: "denied",
+      });
+      // The same command again is a new card, and nothing was kept for it.
+      const again = await prompt(bash("swift build --env-file .env"));
+      expect(again.status).toBe("pending");
+      expect(again.request_id).not.toBe(ids[0]);
+      expect((await listMissionCommands(md(), f.owner.id, f.org.id, view.id)).rules).toEqual(["Bash(swift build *)"]);
+      // A key is still refused outright, beside an env file too, and a name with no values is a plain read.
+      expect(await prompt({ tool_name: "Read", input: { file_path: "/w/.ssh/id_rsa" } })).toMatchObject({
+        behavior: "deny",
+        code: "secret",
+      });
+      expect(await prompt(bash("cat .env ~/.ssh/id_rsa"))).toMatchObject({ behavior: "deny", code: "secret" });
+      expect(await prompt({ tool_name: "Read", input: { file_path: "/w/app/.env.example" } })).toEqual({
+        behavior: "allow",
+      });
+    });
+
     describe("Pedir aprovação de comandos (the deny list, plain reads, the judge)", () => {
       /** What the fake judge says about commands (mission_command_risk), and how often it was asked. */
       let risk: number | "error" = 0;
