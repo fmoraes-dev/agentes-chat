@@ -14,6 +14,7 @@ import { standingRefusal } from "../standing";
 import { CONNECTOR_ALL, freshGrantedKeys, grantKey, isAllowed, toolAccess } from "../tools/scopes";
 import {
   branchBlock,
+  claimForcePush,
   forcePushGrants,
   githubToken,
   hostConnectionToken,
@@ -464,7 +465,9 @@ async function proxyGit(
   const granting = { orgId: claims.orgId, agentId: claims.agentId, connectionId: connection.id, host: host.id };
   // A denied request_branch_push grants nothing: no rule or approval is read (ADR 0015).
   const mayAsk = isAllowed(toolAccess(keys, { name: pushTool, scope: scopes.write, connectionId: connection.id }));
-  const forced: string[] = [];
+  /** The approval of `request_force_push` that lets each non-fast-forward own ref through, claimed once the push is read. */
+  const forced = new Map<string, string>();
+  const askForce = `not a fast-forward (ask with ${gitToolName(host.id, "request_force_push")}, then push again)`;
   const mayForce = isAllowed(
     toolAccess(keys, {
       name: gitToolName(host.id, "request_force_push"),
@@ -548,15 +551,23 @@ async function proxyGit(
         const branch = own.get(cmd.ref);
         const key = forcePushAsk() && branch ? pushGrantKey(repoName, branch) : null;
         const approval = key && mayForce ? (await forcePushGrants(deps.db, granting, [key], now)).get(key) : undefined;
-        if (approval) forced.push(approval);
+        if (approval) forced.set(cmd.ref, approval);
         else {
-          const why =
-            key !== null && mayForce
-              ? `not a fast-forward (ask with ${gitToolName(host.id, "request_force_push")}, then push again)`
-              : "not a fast-forward (force pushes are not allowed)";
+          const why = key !== null && mayForce ? askForce : "not a fast-forward (force pushes are not allowed)";
           reasons.set(cmd.ref, why);
           told.add(why);
         }
+      }
+    }
+    // Each approval is spent before the push goes, so it covers this one push alone; a push that then fails to reach
+    // the host has spent it too, and the agent asks again.
+    if (reasons.size === 0) {
+      for (const [ref, approval] of forced) {
+        if (await claimForcePush(deps.db, { orgId: claims.orgId, agentId: claims.agentId, repo: repoName }, approval)) {
+          continue;
+        }
+        reasons.set(ref, askForce);
+        told.add(askForce);
       }
     }
   }
@@ -598,7 +609,7 @@ async function proxyGit(
         refs: request.commands.map((c) => ({ ref: c.ref, from: c.oldOid, to: c.newOid })),
         commits,
         ...(granted.size > 0 ? { grants: Object.fromEntries([...granted].map(([ref, g]) => [ref, g.grant])) } : {}),
-        ...(forced.length > 0 ? { forceApprovals: forced } : {}),
+        ...(forced.size > 0 ? { forceApprovals: [...forced.values()] } : {}),
       },
     }).catch(() => undefined);
   }
