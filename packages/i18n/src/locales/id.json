@@ -4030,7 +4030,16 @@
     "edit": "Ubah",
     "workspaceLead": "Kapan agen bertanya kepada seseorang sebelum bertindak.",
     "workspaceHelp": "Setiap agen mengikuti pilihan ini sampai seseorang mengubah pilihannya di halaman agen.",
-    "ownAgents_other": "{{count}} agen punya pilihan sendiri dan tidak berubah."
+    "ownAgents_other": "{{count}} agen punya pilihan sendiri dan tidak berubah.",
+    "envFiles": {
+      "label": "File .env: selalu tanya",
+      "help": "File .env sebuah proyek bertanya kepada seseorang setiap kali, bukan ditolak seperti kunci. Jika mati, agen tidak bisa membaca atau menulisnya. Pilihan ini lebih diutamakan daripada bawaan server."
+    },
+    "forcePush": {
+      "label": "Force push: selalu tanya",
+      "help": "Agen bisa meminta force push ke branch miliknya sendiri lewat proxy git, dan seseorang menyetujui setiap push. “Jangan pernah tanya” dan “Selalu setujui” tidak melewatinya. Branch lain tetap ditolak.",
+      "locked": "Force push dimatikan di sini untuk semua ruang kerja, jadi opsi ini tidak bisa dinyalakan."
+    }
   },
   "brakes": {
     "title": "Pekerjaan yang tidak diminta siapa pun",
@@ -16479,7 +16488,8 @@
       "notRequester": "Hanya orang yang memintanya yang bisa mengirimnya."
     },
     "approval": {
-      "alwaysUnavailable": "Permintaan ini tidak bisa disetujui untuk seterusnya. Setujui yang ini saja."
+      "alwaysUnavailable": "Permintaan ini tidak bisa disetujui untuk seterusnya. Setujui yang ini saja.",
+      "forcePushLocked": "Force push dimatikan di sini."
     },
     "mail": {
       "accountNotFound": "Kotak surat ini sudah tidak terhubung. Hubungkan lagi di Konektor.",
@@ -18315,6 +18325,7 @@
     "change": {
       "mergedWithoutAsking": "Merge di {{repo}} tanpa bertanya",
       "accentChanged": "Mengubah warna aksen ruang kerja",
+      "sensitiveOperations": "Mengubah apa yang ditanyakan kepada seseorang untuk file .env dan force push",
       "pattern": "{{verb}} {{area}}",
       "approval": {
         "approved": "Menyetujui permintaan",

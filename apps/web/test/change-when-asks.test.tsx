@@ -206,3 +206,46 @@ describe("Settings → Aprovações", () => {
     expect(within(section).getByRole("button", { name: /Aprovações/ }).textContent).toBe("AprovaçõesNunca perguntar");
   });
 });
+
+describe("Settings → Aprovações, arquivos .env e force push", () => {
+  const go = async (state = seedState()) => {
+    await renderApp(`/org/${ORG_ID}/settings/general`, { api: createFakeApi(state) });
+    await settle(6);
+    return state;
+  };
+  const env = () => screen().getByRole("switch", { name: "Arquivos .env: perguntar sempre" });
+  const force = () => screen().getByRole("switch", { name: "Force push: perguntar sempre" });
+
+  test("two switches under the workspace's level; each saves at once through its own call", async () => {
+    const state = await go();
+    expect(env().getAttribute("aria-checked")).toBe("false");
+    expect(force().getAttribute("aria-checked")).toBe("true");
+    expect(within(env().closest(".settings-row") as HTMLElement).getByRole("button", { name: /Sobre/ })).toBeTruthy();
+    await click(env());
+    await click(force());
+    expect(calls(state, "orgs.setSensitiveOperations")).toEqual([
+      [ORG_ID, { envFilesAsk: true }],
+      [ORG_ID, { forcePushAsk: false }],
+    ]);
+    expect(env().getAttribute("aria-checked")).toBe("true");
+    expect(force().getAttribute("aria-checked")).toBe("false");
+  });
+
+  test("a member doesn't see them", async () => {
+    const state = seedState();
+    if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
+    await go(state);
+    expect(screen().queryByRole("switch", { name: /perguntar sempre/ })).toBeNull();
+  });
+
+  test("a server that refuses force pushes shows its switch off and locked, with the reason", async () => {
+    const state = seedState();
+    state.sensitive = { forceInstance: false };
+    await go(state);
+    expect(force().getAttribute("aria-checked")).toBe("false");
+    expect((force() as HTMLButtonElement).disabled).toBe(true);
+    expect((env() as HTMLButtonElement).disabled).toBe(false);
+    await click(force());
+    expect(calls(state, "orgs.setSensitiveOperations")).toEqual([]);
+  });
+});

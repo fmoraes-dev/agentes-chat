@@ -4175,7 +4175,16 @@
     "workspaceLead": "Ajanların harekete geçmeden önce birine ne zaman sorduğu.",
     "workspaceHelp": "Biri ajanın sayfasında kendi seçimini değiştirene kadar her ajan bu seçimi izler.",
     "ownAgents_one": "{{count}} ajanın kendi seçimi var ve değişmez.",
-    "ownAgents_other": "{{count}} ajanın kendi seçimi var ve değişmez."
+    "ownAgents_other": "{{count}} ajanın kendi seçimi var ve değişmez.",
+    "envFiles": {
+      "label": "Env dosyaları: her zaman sor",
+      "help": "Bir projenin .env dosyası, anahtar gibi reddedilmek yerine her seferinde bir kişiye sorar. Kapalıyken ajanlar onu okuyamaz da yazamaz da. Bu seçim sunucunun varsayılanından önce gelir."
+    },
+    "forcePush": {
+      "label": "Force push: her zaman sor",
+      "help": "Bir ajan, git proxy üzerinden kendi dalına force push yapmayı isteyebilir ve her push'u bir kişi onaylar. “Hiç sorma” ve “Her zaman onayla” bunu atlamaz. Diğer dallar reddedilmeye devam eder.",
+      "locked": "Force push burada tüm çalışma alanları için kapalı, bu yüzden bu seçenek açılamaz."
+    }
   },
   "brakes": {
     "title": "Kimsenin istemediği iş",
@@ -16979,7 +16988,8 @@
       "notRequester": "Bunu yalnızca isteyen kişi gönderebilir."
     },
     "approval": {
-      "alwaysUnavailable": "Bu istek kalıcı olarak onaylanamaz. Yalnızca bunu onaylayın."
+      "alwaysUnavailable": "Bu istek kalıcı olarak onaylanamaz. Yalnızca bunu onaylayın.",
+      "forcePushLocked": "Force push burada kapalı."
     },
     "mail": {
       "accountNotFound": "Bu posta kutusu artık bağlı değil. Bağlayıcılar bölümünden yeniden bağlayın.",
@@ -18840,6 +18850,7 @@
     "change": {
       "mergedWithoutAsking": "{{repo}} içinde sormadan birleştirdi",
       "accentChanged": "Çalışma alanının vurgu rengini değiştirdi",
+      "sensitiveOperations": "Env dosyaları ve force push için bir kişiye sorulan durumu değiştirdi",
       "pattern": "{{verb}}: {{area}}",
       "approval": {
         "approved": "Bir isteği onayladı",
