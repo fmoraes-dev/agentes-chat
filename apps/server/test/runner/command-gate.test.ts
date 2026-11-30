@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 import { ASK_AGAIN, DELETE_BRANCHES_POINTER, textVerdict } from "@agenteschat/adapters/command-policy";
 import {
   allowedMerge,
@@ -14,6 +15,7 @@ import {
   repoFacts,
 } from "../../runner/command-gate";
 import { selfCommand } from "../../runner/launch";
+import { WorkerLink } from "../../runner/worker";
 import { gitRepo, hasGit, removeDirs, tempDir } from "./helpers";
 
 const dirs: string[] = [];
@@ -402,3 +404,37 @@ test.skipIf(!hasGit)(
   },
   30_000,
 );
+
+test("the server's origin reaches the gate from the worker state alone: only a web address, and a state it can't read pins nothing", async () => {
+  const input = new PassThrough();
+  const link = new WorkerLink(input, new PassThrough());
+  const seen: (string | undefined)[] = [];
+  link.onState = (s) => {
+    seen.push(s.hubOrigin);
+    pinHub(s.hubOrigin ?? null);
+  };
+  const base = {
+    type: "worker.state",
+    access: { folders: [], tools: {} },
+    paused: { paused: false },
+    limits: { maxConcurrentTasks: 1, taskMaxSeconds: 60, brainIdleMinutes: 1, brainMaxProcesses: 1 },
+  };
+  const frame = (extra: object) => input.write(`${JSON.stringify({ ...base, ...extra })}\n`);
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  frame({ hubOrigin: "https://Agentes.test:443/some/path" });
+  frame({ hubOrigin: "blob:https://agentes.test/id" });
+  frame({});
+  await settle();
+  // Normalized to the origin; a blob address (whose origin reads as a web one) and a missing field pin nothing.
+  expect(seen).toEqual(["https://agentes.test", undefined, undefined]);
+  frame({ hubOrigin: "https://agentes.test" });
+  await settle();
+  expect(seen.at(-1)).toBe("https://agentes.test");
+  // A frame it rejects must not leave the earlier pin standing.
+  input.write(`${JSON.stringify({ type: "worker.state", access: 1 })}\n`);
+  await settle();
+  const { work, git } = gitRepo(dirs);
+  git("remote", "set-url", "--push", "origin", PROXY);
+  expect(await hold("git push --force origin cursor/pap-582-fix", work)).toMatchObject({ never: false });
+  pinHub(null);
+});
