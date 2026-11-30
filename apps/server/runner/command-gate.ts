@@ -78,9 +78,11 @@ const once = <T>(read: () => Promise<T>) => {
 };
 
 let hubOrigin: string | null = null;
-const originOf = (url: string) => {
+export const originOf = (url: string) => {
   try {
-    return new URL(url.trim()).origin;
+    const { protocol, origin } = new URL(url.trim());
+    // `blob:` and the like have an origin of their own: only a web address names a server.
+    return protocol === "https:" || protocol === "http:" ? origin : null;
   } catch {
     return null;
   }
