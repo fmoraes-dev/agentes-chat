@@ -77,11 +77,42 @@ const once = <T>(read: () => Promise<T>) => {
   };
 };
 
+let hubHost: string | null = null;
+const hostOf = (url: string) => {
+  try {
+    return new URL(url.trim()).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+};
+/** The server this computer is paired with: only a git proxy URL on its host decides a force push here (`viaHub`). */
+export const pinHub = (host: string | null) => {
+  hubHost = host ? host.toLowerCase() : null;
+};
+
 /** `RepoFacts` for the repository at `dir`, read with git when a decision needs them. */
 export function repoFacts(dir: string): RepoFacts {
   const current = once(async () => (await git(dir, ["symbolic-ref", "--quiet", "--short", "HEAD"])) || null);
   const defaults = new Map<string, Promise<string | null>>();
-  const proxies = new Map<string, Promise<boolean>>();
+  const proxies = new Map<string, Promise<string[]>>();
+  const proxyUrls = (remote: string) => {
+    let known = proxies.get(remote);
+    if (!known) {
+      known = (async () => {
+        if (remote.startsWith("-")) return [];
+        // A remote's push URLs, rewritten as git pushes (insteadOf, pushInsteadOf). A URL given as is: only
+        // insteadOf can be printed, so any pushInsteadOf leaves it unknown.
+        const urls =
+          (await git(dir, ["remote", "get-url", "--push", "--all", remote])) ??
+          ((await git(dir, ["config", "--get-regexp", "\\.pushinsteadof$"])) === null
+            ? await git(dir, ["ls-remote", "--get-url", remote])
+            : null);
+        return (urls ?? "").split("\n").filter((u) => u.trim());
+      })();
+      proxies.set(remote, known);
+    }
+    return known;
+  };
   return {
     current,
     pushTarget: once(async () => {
@@ -124,25 +155,11 @@ export function repoFacts(dir: string): RepoFacts {
         .map((p) => p.trim())
         .filter(Boolean),
     ),
-    viaProxy(remote) {
-      let known = proxies.get(remote);
-      if (!known) {
-        known = (async () => {
-          if (remote.startsWith("-")) return false;
-          // A remote's push URLs, rewritten as git pushes (insteadOf, pushInsteadOf). A URL given as is: only
-          // insteadOf can be printed, so any pushInsteadOf leaves it unknown.
-          const urls =
-            (await git(dir, ["remote", "get-url", "--push", "--all", remote])) ??
-            ((await git(dir, ["config", "--get-regexp", "\\.pushinsteadof$"])) === null
-              ? await git(dir, ["ls-remote", "--get-url", remote])
-              : null);
-          const list = (urls ?? "").split("\n").filter((u) => u.trim());
-          return list.length > 0 && list.every(isProxyUrl);
-        })();
-        proxies.set(remote, known);
-      }
-      return known;
-    },
+    viaProxy: (remote) => proxyUrls(remote).then((list) => list.length > 0 && list.every(isProxyUrl)),
+    viaHub: (remote) =>
+      proxyUrls(remote).then(
+        (list) => hubHost !== null && list.length > 0 && list.every((u) => isProxyUrl(u) && hostOf(u) === hubHost),
+      ),
   };
 }
 
@@ -153,6 +170,7 @@ const UNKNOWN: RepoFacts = {
   defaultBranch: async () => null,
   protectedBranches: async () => [],
   viaProxy: async () => false,
+  viaHub: async () => false,
 };
 
 /** Interpreters whose script `exec` reads to check it: shells read it as commands, the others as code. */

@@ -1036,6 +1036,7 @@ describe("whether a push waits for a person", () => {
     defaultBranch: async (remote) => (over.defaults ?? { origin: "develop" })[remote] ?? null,
     protectedBranches: async () => over.protected ?? [],
     viaProxy: async (remote) => over.proxied?.includes(remote) ?? false,
+    viaHub: async (remote) => over.proxied?.includes(remote) ?? false,
   });
   const own = ["agentes/ada/"];
   const held = async (command: string, f = facts()) => {
