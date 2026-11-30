@@ -349,6 +349,8 @@ function fakeGitHub(
     down?: boolean;
     /** Branches GitHub won't delete (422). */
     keep?: string[];
+    /** Branches whose delete the connection drops without an answer. */
+    dropped?: string[];
     /** Our GitHub App on acme (installation 5), without these permissions (asking for one is a 422). */
     app?: { lacks: string[] };
     /** Rules that already guard names nobody has taken yet (`/rules/branches/<name>`). */
@@ -390,6 +392,7 @@ function fakeGitHub(
     if (rules !== null)
       return Response.json((branches[rules]?.rules ?? options.guarded?.[rules] ?? []).map((type) => ({ type })));
     if (ref !== null && init?.method === "DELETE") {
+      if (options.dropped?.includes(ref)) throw new Error("ECONNRESET");
       if (!branches[ref] || options.keep?.includes(ref)) return Response.json({ message: "no" }, { status: 422 });
       delete branches[ref];
       return new Response(null, { status: 204 });
@@ -1772,6 +1775,22 @@ describe("branches an agent created under FORCE_PUSH_BRANCHES", () => {
     expect((await t.runApproved(gone.id)).isError).toBeUndefined();
     expect(deletes(w)).toEqual(["git/refs/heads/feature/x"]);
     // Made again through the proxy, at the current generation: still not the agent's, since the deletion is open.
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    expect(answered(await ask()).isError).toBe(true);
+  });
+
+  test("a delete the host never answers stays open: a later creation of that name is not the agent's", async () => {
+    const { w, t, base, work, push, ask } = await rigged(["feature/*"], { dropped: ["feature/x"] });
+    expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
+    const gone = asked(await t.invoke("delete_branches", { repo: "acme/app", branches: ["feature/x"], why: WHY }));
+    await t.decide(gone.id);
+    expect(await t.runApproved(gone.id)).toMatchObject({
+      isError: true,
+      content: expect.stringContaining("feature/x (no answer)"),
+    });
+    expect((await audits("git.branch_delete")).map((a) => a.details.settled)).toEqual([undefined]);
+    // The host did take it after all; the name is made again through the proxy.
+    delete (w.github.options.branches as Record<string, object>)["feature/x"];
     expect(await push(FEATURE, ZERO_OID, work, base, work)).toContain("ok refs/heads/feature/x");
     expect(answered(await ask()).isError).toBe(true);
   });
