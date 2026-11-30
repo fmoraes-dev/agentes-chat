@@ -801,7 +801,7 @@ export interface ApiClient {
       orgId: string,
       input: { level: ApprovalsLevel; everyAgent?: boolean },
     ): Promise<{ level: ApprovalsLevel; ownAgents: number }>;
-    /** Env files and force pushes: names only what changes; null follows the server. Force push on is refused while the server refuses it. */
+    /** Env files and force pushes: names only what changes, on or off at any time. Turning one on is refused (409) while the server doesn't unlock it. */
     setSensitiveOperations(
       orgId: string,
       input: { envFilesAsk?: boolean; forcePushAsk?: boolean },
