@@ -3904,12 +3904,13 @@
     "ownAgents_other": "{{count}} 个智能体有自己的选择，不会改变。",
     "envFiles": {
       "label": "Env 文件：始终询问",
-      "help": "项目的 .env 文件每次都会询问一个人。关闭后适用原有规则：提到该文件的命令会像密钥一样被拒绝，文件工具则不会询问。此选择优先于服务器的默认值。"
+      "help": "开启后，项目的 .env 文件每次都会询问一个人。关闭（默认）时适用原有规则：提到该文件的命令会像密钥一样被拒绝，但文件工具不会询问，所以关闭并不能保护机密。",
+      "locked": "此处不提供该功能，因此适用原有规则，无法开启。之前保存的选择会在提供后重新生效。"
     },
     "forcePush": {
       "label": "Force push：始终询问",
-      "help": "智能体可以通过 git 代理请求对自己的分支执行 force push，每次 push 都由人批准。“从不询问”和“始终批准”都不会跳过它。其他分支仍会被拒绝。",
-      "locked": "此处所有工作区的 force push 均已关闭，因此无法开启此选项。"
+      "help": "智能体可以通过 git 代理请求对自己的分支执行 force push，每次 push 都由人批准。关闭时，push 必须是 fast-forward，关闭还会让尚未使用的批准失效。“从不询问”和“始终批准”都不会跳过它。其他分支仍会被拒绝。",
+      "locked": "此处已关闭 force push，因此无法开启此选项。之前保存的选择会在开启后重新生效。"
     }
   },
   "brakes": {
@@ -16055,7 +16056,8 @@
     },
     "approval": {
       "alwaysUnavailable": "这个请求不能永久批准，只能批准这一次。",
-      "forcePushLocked": "此处已关闭 force push。"
+      "forcePushLocked": "此处已关闭 force push。",
+      "envFilesLocked": "此处不提供 .env 文件的询问功能。"
     },
     "mail": {
       "accountNotFound": "这个邮箱已不再连接，请在“连接器”中重新连接。",

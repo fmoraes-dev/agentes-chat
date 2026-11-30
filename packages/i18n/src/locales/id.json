@@ -3919,12 +3919,13 @@
     "ownAgents_other": "{{count}} agen punya pilihan sendiri dan tidak berubah.",
     "envFiles": {
       "label": "File .env: selalu tanya",
-      "help": "File .env sebuah proyek bertanya kepada seseorang setiap kali. Jika mati, aturan awal berlaku: perintah yang menyebutnya ditolak seperti kunci, dan alat file tidak bertanya. Pilihan ini lebih diutamakan daripada bawaan server."
+      "help": "Jika nyala, file .env sebuah proyek bertanya kepada seseorang setiap kali. Jika mati (bawaan), aturan awal berlaku: perintah yang menyebutnya ditolak seperti kunci, tetapi alat file tidak bertanya, jadi mati bukan perlindungan untuk rahasia.",
+      "locked": "Ini tidak disediakan di sini, jadi aturan awal berlaku dan opsi ini tidak bisa dinyalakan. Pilihan yang disimpan sebelumnya berlaku lagi jika disediakan."
     },
     "forcePush": {
       "label": "Force push: selalu tanya",
-      "help": "Agen bisa meminta force push ke branch miliknya sendiri lewat proxy git, dan seseorang menyetujui setiap push. “Jangan pernah tanya” dan “Selalu setujui” tidak melewatinya. Branch lain tetap ditolak.",
-      "locked": "Force push dimatikan di sini untuk semua ruang kerja, jadi opsi ini tidak bisa dinyalakan."
+      "help": "Agen bisa meminta force push ke branch miliknya sendiri lewat proxy git, dan seseorang menyetujui setiap push. Jika mati, push harus berupa fast-forward, dan mematikannya juga menghentikan persetujuan yang belum terpakai. “Jangan pernah tanya” dan “Selalu setujui” tidak melewatinya. Branch lain tetap ditolak.",
+      "locked": "Force push dimatikan di sini, jadi opsi ini tidak bisa dinyalakan. Pilihan yang disimpan sebelumnya berlaku lagi jika dinyalakan."
     }
   },
   "brakes": {
@@ -16047,7 +16048,8 @@
     },
     "approval": {
       "alwaysUnavailable": "Permintaan ini tidak bisa disetujui untuk seterusnya. Setujui yang ini saja.",
-      "forcePushLocked": "Force push dimatikan di sini."
+      "forcePushLocked": "Force push dimatikan di sini.",
+      "envFilesLocked": "Meminta persetujuan untuk file .env tidak tersedia di sini."
     },
     "mail": {
       "accountNotFound": "Kotak surat ini sudah tidak terhubung. Hubungkan lagi di Konektor.",

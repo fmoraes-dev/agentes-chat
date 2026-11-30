@@ -3627,32 +3627,29 @@ export function useSetWorkspaceApprovalsLevel(orgId: string) {
   });
 }
 
-/** Sets what the workspace chooses for env files and force pushes (ADR 0173 addendum): the switches move at once. */
+/** Turns the workspace's env files and force push switches on or off (ADR 0173 addendum): they move at once. */
 export function useSetSensitiveOperations(orgId: string) {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { envFilesAsk?: boolean | null; forcePushAsk?: boolean | null }) =>
+    mutationFn: (input: { envFilesAsk?: boolean; forcePushAsk?: boolean }) =>
       api.orgs.setSensitiveOperations(orgId, input),
-    // As the server works them out: the workspace's choice, else the server's; force pushes only where the server allows.
-    ...optimistic(
-      qc,
-      ({ envFilesAsk, forcePushAsk }: { envFilesAsk?: boolean | null; forcePushAsk?: boolean | null }) => [
-        edit<OrgSettings>(keys.settings(orgId), (s) => {
-          if (!s.sensitiveOperations) return s;
-          const { envFiles, forcePush } = s.sensitiveOperations;
-          const env =
-            envFilesAsk === undefined
-              ? envFiles
-              : { ...envFiles, own: envFilesAsk, on: envFilesAsk ?? envFiles.instance };
-          const force =
-            forcePushAsk === undefined
-              ? forcePush
-              : { ...forcePush, own: forcePushAsk, on: forcePush.instance && (forcePushAsk ?? true) };
-          return { ...s, sensitiveOperations: { envFiles: env, forcePush: force } };
-        }),
-      ],
-    ),
+    // As the server works them out: on only where the server unlocks the switch and the workspace turned it on.
+    ...optimistic(qc, ({ envFilesAsk, forcePushAsk }: { envFilesAsk?: boolean; forcePushAsk?: boolean }) => [
+      edit<OrgSettings>(keys.settings(orgId), (s) => {
+        if (!s.sensitiveOperations) return s;
+        const { envFiles, forcePush } = s.sensitiveOperations;
+        const env =
+          envFilesAsk === undefined
+            ? envFiles
+            : { ...envFiles, own: envFilesAsk, on: envFiles.instance && envFilesAsk };
+        const force =
+          forcePushAsk === undefined
+            ? forcePush
+            : { ...forcePush, own: forcePushAsk, on: forcePush.instance && forcePushAsk };
+        return { ...s, sensitiveOperations: { envFiles: env, forcePush: force } };
+      }),
+    ]),
     // Read the truth back once it settles: two switches tapped close together may answer out of order.
     onSettled: () => void qc.invalidateQueries({ queryKey: keys.settings(orgId) }),
   });

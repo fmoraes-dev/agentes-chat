@@ -215,19 +215,82 @@ describe("Settings → Aprovações, arquivos .env e force push", () => {
   const env = () => screen().getByRole("switch", { name: "Arquivos .env: perguntar sempre" });
   const force = () => screen().getByRole("switch", { name: "Force push: perguntar sempre" });
 
-  test("two switches under the workspace's level; each saves at once through its own call", async () => {
+  test("two switches under the workspace's level, off until an administrator turns one on, each through its own call", async () => {
     const state = await go();
     expect(env().getAttribute("aria-checked")).toBe("false");
-    expect(force().getAttribute("aria-checked")).toBe("true");
+    expect(force().getAttribute("aria-checked")).toBe("false");
+    expect((env() as HTMLButtonElement).disabled).toBe(false);
+    expect((force() as HTMLButtonElement).disabled).toBe(false);
     expect(within(env().closest(".settings-row") as HTMLElement).getByRole("button", { name: /Sobre/ })).toBeTruthy();
     await click(env());
     await click(force());
     expect(calls(state, "orgs.setSensitiveOperations")).toEqual([
       [ORG_ID, { envFilesAsk: true }],
-      [ORG_ID, { forcePushAsk: false }],
+      [ORG_ID, { forcePushAsk: true }],
     ]);
     expect(env().getAttribute("aria-checked")).toBe("true");
-    expect(force().getAttribute("aria-checked")).toBe("false");
+    expect(force().getAttribute("aria-checked")).toBe("true");
+  });
+
+  test("on goes back to off, and stays off: explicit booleans, the server's answer kept", async () => {
+    const state = await go();
+    await click(env());
+    await click(env());
+    expect(calls(state, "orgs.setSensitiveOperations")).toEqual([
+      [ORG_ID, { envFilesAsk: true }],
+      [ORG_ID, { envFilesAsk: false }],
+    ]);
+    expect(state.sensitive?.envFilesAsk).toBe(false);
+    expect(env().getAttribute("aria-checked")).toBe("false");
+    await settle(4);
+    expect(env().getAttribute("aria-checked")).toBe("false");
+  });
+
+  test("two taps close together end where the last one said, in the screen and on the server", async () => {
+    const state = await go();
+    await click(force());
+    await click(force());
+    await click(force());
+    await settle(6);
+    expect(calls(state, "orgs.setSensitiveOperations").map(([, input]) => input)).toEqual([
+      { forcePushAsk: true },
+      { forcePushAsk: false },
+      { forcePushAsk: true },
+    ]);
+    expect(state.sensitive?.forcePushAsk).toBe(true);
+    expect(force().getAttribute("aria-checked")).toBe("true");
+  });
+
+  test("a server that doesn't unlock one shows it off and disabled, whatever was stored, and a tap does nothing", async () => {
+    const state = seedState();
+    state.sensitive = { envInstance: false, forceInstance: false, envFilesAsk: true, forcePushAsk: true };
+    await go(state);
+    for (const sw of [env(), force()]) {
+      expect(sw.getAttribute("aria-checked")).toBe("false");
+      expect((sw as HTMLButtonElement).disabled).toBe(true);
+      await click(sw);
+    }
+    expect(calls(state, "orgs.setSensitiveOperations")).toEqual([]);
+    // The reason is in the switch's hint.
+    for (const key of ["envFiles", "forcePush"])
+      expect(document.getElementById(`set-${key}-ask-hint`)?.textContent).toContain("não pode ser ligada");
+    // The stored choice is kept, not cleared by reading it.
+    expect(state.sensitive).toMatchObject({ envFilesAsk: true, forcePushAsk: true });
+  });
+
+  test("one unlocked and one not: only the locked one is disabled", async () => {
+    const state = seedState();
+    state.sensitive = { forceInstance: false };
+    await go(state);
+    expect((force() as HTMLButtonElement).disabled).toBe(true);
+    expect((env() as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("a switch stored on comes back on when the server unlocks it", async () => {
+    const state = seedState();
+    state.sensitive = { forceInstance: true, forcePushAsk: true };
+    await go(state);
+    expect(force().getAttribute("aria-checked")).toBe("true");
   });
 
   test("a member doesn't see them", async () => {
@@ -235,16 +298,5 @@ describe("Settings → Aprovações, arquivos .env e force push", () => {
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
     await go(state);
     expect(screen().queryByRole("switch", { name: /perguntar sempre/ })).toBeNull();
-  });
-
-  test("a server that refuses force pushes shows its switch off and locked, with the reason", async () => {
-    const state = seedState();
-    state.sensitive = { forceInstance: false };
-    await go(state);
-    expect(force().getAttribute("aria-checked")).toBe("false");
-    expect((force() as HTMLButtonElement).disabled).toBe(true);
-    expect((env() as HTMLButtonElement).disabled).toBe(false);
-    await click(force());
-    expect(calls(state, "orgs.setSensitiveOperations")).toEqual([]);
   });
 });

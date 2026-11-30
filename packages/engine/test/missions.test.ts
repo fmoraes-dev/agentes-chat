@@ -1389,6 +1389,7 @@ describe("missions (ADR 0029)", () => {
     test("an env file always asks: no rule, kind or mode lets it through, its card offers no Aprovar sempre", async () => {
       setEnvFilesAsk(true);
       const { view, main, prompt: ask } = await working();
+      await setSensitiveOperations(f.db, f.owner.id, f.org.id, { envFilesAsk: true });
       const prompt = (args: Record<string, unknown>) =>
         ask(main.taskId, { ...args, scope: { cwd: "/w/app", folders: ["/w/app"], home: "/w" } });
       const bash = (command: string) => ({ tool_name: "Bash", input: { command } });
@@ -1483,16 +1484,20 @@ describe("missions (ADR 0029)", () => {
       });
     });
 
-    test("a workspace's own choice wins over ENV_FILES_ASK, both ways, and no choice follows the server", async () => {
+    test("the workspace's switch is the gate: ENV_FILES_ASK only unlocks it, and it goes on and off at any time", async () => {
       const { view, main, prompt: ask } = await working();
       const env = {
         tool_name: "Read",
         input: { file_path: "/w/app/.env" },
         scope: { cwd: "/w/app", folders: ["/w/app"], home: "/w" },
       };
-      const choose = (envFilesAsk: boolean | null) =>
-        setSensitiveOperations(f.db, f.owner.id, f.org.id, { envFilesAsk });
-      // Server off, nothing chosen: refused like a key.
+      const choose = (envFilesAsk: boolean) => setSensitiveOperations(f.db, f.owner.id, f.org.id, { envFilesAsk });
+      // Server off: refused like a key, and the switch can't be turned on.
+      expect(await ask(main.taskId, env)).toMatchObject({ behavior: "deny", code: "secret" });
+      await expect(choose(true)).rejects.toMatchObject({ code: "approval.env_files_locked" });
+      expect(await ask(main.taskId, env)).toMatchObject({ behavior: "deny", code: "secret" });
+      // Server on, the switch never touched: still the original refusal.
+      setEnvFilesAsk(true);
       expect(await ask(main.taskId, env)).toMatchObject({ behavior: "deny", code: "secret" });
       // The workspace turns it on: a card, and it keeps nothing.
       await choose(true);
@@ -1501,12 +1506,14 @@ describe("missions (ADR 0029)", () => {
       await expect(
         decideCommand(md(), f.owner.id, f.org.id, view.id, card.request_id as string, "always"),
       ).rejects.toMatchObject({ code: "approval.always_unavailable" });
-      // Server on, the workspace turns it off: refused again, no new card.
-      setEnvFilesAsk(true);
+      // Off again: refused again, no new card.
       await choose(false);
       expect(await ask(main.taskId, env)).toMatchObject({ behavior: "deny", code: "secret" });
-      // Back to following the server, which asks.
-      await choose(null);
+      // On while stored, the server stops unlocking: refused as upstream, and asks again once it unlocks.
+      await choose(true);
+      setEnvFilesAsk(false);
+      expect(await ask(main.taskId, env)).toMatchObject({ behavior: "deny", code: "secret" });
+      setEnvFilesAsk(true);
       expect((await ask(main.taskId, env)).status).toBe("pending");
     });
 

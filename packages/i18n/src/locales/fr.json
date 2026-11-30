@@ -4206,12 +4206,13 @@
     "ownAgents_other": "{{count}} agents ont leur propre choix et ne changent pas.",
     "envFiles": {
       "label": "Fichiers .env : toujours demander",
-      "help": "Le fichier .env d’un projet demande à une personne à chaque fois. Désactivé, les règles d’origine s’appliquent : une commande qui le nomme est refusée comme une clé, et les outils de fichiers ne demandent rien. Ce choix l’emporte sur la valeur par défaut du serveur."
+      "help": "Activé, le fichier .env d’un projet demande à une personne à chaque fois. Désactivé (par défaut), les règles d’origine s’appliquent : une commande qui le nomme est refusée comme une clé, mais les outils de fichiers ne demandent rien, donc désactivé ne protège pas les secrets.",
+      "locked": "Cette option n’est pas proposée ici, donc les règles d’origine s’appliquent et elle ne peut pas être activée. Un choix enregistré auparavant s’applique de nouveau si elle est proposée."
     },
     "forcePush": {
       "label": "Force push : toujours demander",
-      "help": "Un agent peut demander à faire un force push sur sa propre branche via le proxy git, et une personne approuve chaque push. « Ne jamais demander » et « Toujours approuver » n’y changent rien. Les autres branches restent refusées.",
-      "locked": "Le force push est désactivé ici pour tous les espaces de travail, cette option ne peut donc pas être activée."
+      "help": "Un agent peut demander à faire un force push sur sa propre branche via le proxy git, et une personne approuve chaque push. Désactivé, un push doit être un fast-forward, et le désactiver arrête aussi une approbation pas encore utilisée. « Ne jamais demander » et « Toujours approuver » n’y changent rien. Les autres branches restent refusées.",
+      "locked": "Le force push est désactivé ici, cette option ne peut donc pas être activée. Un choix enregistré auparavant s’applique de nouveau s’il est activé."
     }
   },
   "brakes": {
@@ -17155,7 +17156,8 @@
     },
     "approval": {
       "alwaysUnavailable": "Cette demande ne peut pas être approuvée définitivement. Approuvez seulement celle-ci.",
-      "forcePushLocked": "Le force push est désactivé ici."
+      "forcePushLocked": "Le force push est désactivé ici.",
+      "envFilesLocked": "La demande d’accord pour les fichiers .env n’est pas disponible ici."
     },
     "mail": {
       "accountNotFound": "Cette boîte mail n'est plus connectée. Reconnectez-la dans Connecteurs.",

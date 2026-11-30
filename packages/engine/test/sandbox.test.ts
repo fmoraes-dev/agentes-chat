@@ -843,6 +843,8 @@ describe("commands the computer holds for a person (ADR 0053 §3)", () => {
 
 describe("an env file asks a person every time (ADR 0173 addendum)", () => {
   beforeEach(() => setEnvFilesAsk(true));
+  // The server only unlocks the switch: the workspace's administrator turns it on.
+  const switchOn = () => setSensitiveOperations(f.db, f.owner.id, f.org.id, { envFilesAsk: true });
   const invoke = (ctx: ToolContext, name: string, input: Record<string, unknown>) =>
     f.tools?.invoke(ctx, { toolUseId: crypto.randomUUID(), name, input });
   const asked = async (ctx: ToolContext, name: string, input: Record<string, unknown>) => {
@@ -854,6 +856,7 @@ describe("an env file asks a person every time (ADR 0173 addendum)", () => {
   for (const level of ["risky", "never"] as const) {
     test(`at ${level}: read_file, write_file and run_code ask first, keep nothing, and the approved call runs once`, async () => {
       f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+      await switchOn();
       await f.db.update(schema.agents).set({ approvalsLevel: level }).where(eq(schema.agents.id, f.agent.id));
       const { runner } = await connectedComputer(f, { exec: () => ({ exitCode: 0, stdout: "ok", stderr: "" }) });
       const ctx = await runCtx();
@@ -909,32 +912,33 @@ describe("ENV_FILES_ASK off: an env file is no card, as upstream had it (ADR 017
   }
 });
 
-describe("a workspace's own choice wins over ENV_FILES_ASK, both ways (ADR 0173 addendum)", () => {
-  const choose = (envFilesAsk: boolean | null) => setSensitiveOperations(f.db, f.owner.id, f.org.id, { envFilesAsk });
+describe("the workspace's switch is the gate; ENV_FILES_ASK only unlocks it (ADR 0173 addendum)", () => {
+  const choose = (envFilesAsk: boolean) => setSensitiveOperations(f.db, f.owner.id, f.org.id, { envFilesAsk });
   const runCodeWords = async (ctx: ToolContext) =>
     (await f.tools?.list(ctx))?.find((t) => t.name === "run_code")?.description ?? "";
   const readEnv = (ctx: ToolContext) =>
     f.tools?.invoke(ctx, { toolUseId: crypto.randomUUID(), name: "read_file", input: { path: "api/.env.local" } });
 
-  test("server off, workspace on: an env file asks, and the agent is told so; no choice goes back to refusing", async () => {
+  test("server off: the switch can't be turned on, an env file is refused as a key is, and the agent is told so", async () => {
     f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
     await connectedComputer(f, { exec: () => ({ exitCode: 0, stdout: "ok", stderr: "" }) });
     const ctx = await runCtx();
-    expect(await runCodeWords(ctx)).toContain("tokens, keys or .env files");
-    await choose(true);
-    expect((await readEnv(ctx))?.type).toBe("approval");
-    expect(await runCodeWords(ctx)).toContain("A `.env` file asks a person every time");
-    await choose(null);
+    await expect(choose(true)).rejects.toMatchObject({ code: "approval.env_files_locked" });
     expect((await readEnv(ctx))?.type).not.toBe("approval");
     expect(await runCodeWords(ctx)).toContain("tokens, keys or .env files");
   });
 
-  test("server on, workspace off: an env file runs unasked, and the agent is told it is refused", async () => {
+  test("server on: off until the workspace turns it on; then it asks and the agent is told; off again, it doesn't", async () => {
     setEnvFilesAsk(true);
     f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
     await connectedComputer(f, { exec: () => ({ exitCode: 0, stdout: "ok", stderr: "" }) });
     const ctx = await runCtx();
+    // Unlocked is not on: a switch never touched is the original behaviour.
+    expect((await readEnv(ctx))?.type).not.toBe("approval");
+    expect(await runCodeWords(ctx)).toContain("tokens, keys or .env files");
+    await choose(true);
     expect((await readEnv(ctx))?.type).toBe("approval");
+    expect(await runCodeWords(ctx)).toContain("A `.env` file asks a person every time");
     await choose(false);
     expect((await readEnv(ctx))?.type).not.toBe("approval");
     expect((await call(ctx, "write_file", { path: "api/.env.local", content: "A=1" })).isError).toBeFalsy();
@@ -942,6 +946,19 @@ describe("a workspace's own choice wins over ENV_FILES_ASK, both ways (ADR 0173 
       isError: false,
     });
     expect(await runCodeWords(ctx)).toContain("tokens, keys or .env files");
+  });
+
+  test("a switch stored on while the server stops unlocking it asks nothing, and asks again when it unlocks", async () => {
+    setEnvFilesAsk(true);
+    f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+    await connectedComputer(f, { exec: () => ({ exitCode: 0, stdout: "ok", stderr: "" }) });
+    const ctx = await runCtx();
+    await choose(true);
+    setEnvFilesAsk(false);
+    expect((await readEnv(ctx))?.type).not.toBe("approval");
+    expect(await runCodeWords(ctx)).toContain("tokens, keys or .env files");
+    setEnvFilesAsk(true);
+    expect((await readEnv(ctx))?.type).toBe("approval");
   });
 });
 

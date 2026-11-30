@@ -9,17 +9,17 @@ const { organizationSettings } = schema;
 
 /**
  * The two sensitive operations a workspace's administrators decide in Settings › Aprovações (ADR 0173 addendum, ADR
- * 0024 addendum). Each says what the workspace gets (`on`), what the server allows or defaults to (`instance`) and the
- * workspace's own choice (`own`, null = it follows the server).
+ * 0024 addendum). Each says whether the server unlocks the switch (`instance`: `ENV_FILES_ASK`, `FORCE_PUSH_ASK`),
+ * what is stored in the workspace (`own`, null = never touched = off) and what the workspace gets (`on`: both).
  */
 export interface SensitiveOperations {
-  /** An env file asks a person every time (on) or is refused like a key (off). A workspace's choice wins over the server's. */
+  /** An env file asks a person every time (on) or is refused like a key (off). */
   envFiles: { on: boolean; instance: boolean; own: boolean | null };
-  /** An agent may ask to force-push its own branch. The server is the ceiling: with `instance` false it is off for everyone. */
+  /** An agent may ask to force-push its own branch, a person approving each push. */
   forcePush: { on: boolean; instance: boolean; own: boolean | null };
 }
 
-/** The workspace's two choices as the settings show them. */
+/** The workspace's two switches as the settings show them. */
 export async function sensitiveOperations(db: Executor, orgId: string): Promise<SensitiveOperations> {
   const [row] = await db
     .select({ env: organizationSettings.envFilesAsk, force: organizationSettings.forcePushAsk })
@@ -28,36 +28,40 @@ export async function sensitiveOperations(db: Executor, orgId: string): Promise<
   const [env, force] = [row?.env ?? null, row?.force ?? null];
   const [envInstance, forceInstance] = [envFilesAskInstance(), forcePushAskInstance()];
   return {
-    envFiles: { on: env ?? envInstance, instance: envInstance, own: env },
-    forcePush: { on: forceInstance && (force ?? true), instance: forceInstance, own: force },
+    envFiles: { on: envInstance && (env ?? false), instance: envInstance, own: env },
+    forcePush: { on: forceInstance && (force ?? false), instance: forceInstance, own: force },
   };
 }
 
 /**
- * Sets what the workspace chooses, and only what it names (`undefined` is left as it is; null goes back to following
- * the server). Owners and administrators only (`administrator`), as the approvals level. A server that refuses force
- * pushes refuses turning them on here too (409 `approval.force_push_locked`). Audited as
- * `organization.sensitive_operations`, with the choices that changed.
+ * Sets the workspace's switches, and only the ones it names (`undefined` is left as it is). Owners and administrators
+ * only (`administrator`), as the approvals level. Turning one on while the server doesn't unlock it is a 409
+ * (`approval.env_files_locked`, `approval.force_push_locked`); turning one off is always allowed, and an off
+ * force push also stops an approved grant not yet spent. Audited as `organization.sensitive_operations`, with the
+ * switches that changed.
  */
 export async function setSensitiveOperations(
   db: Database,
   actorId: string,
   orgId: string,
-  input: { envFilesAsk?: boolean | null; forcePushAsk?: boolean | null },
+  input: { envFilesAsk?: boolean; forcePushAsk?: boolean },
 ): Promise<SensitiveOperations> {
   await requirePermission(db, actorId, orgId, "administrator");
   if (input.envFilesAsk === undefined && input.forcePushAsk === undefined) {
     throw new ValidationError("Name envFilesAsk or forcePushAsk");
+  }
+  if (input.envFilesAsk === true && !envFilesAskInstance()) {
+    throw new ConflictError("This server doesn't allow asking for env files", "approval.env_files_locked");
   }
   if (input.forcePushAsk === true && !forcePushAskInstance()) {
     throw new ConflictError("This server doesn't allow force pushes", "approval.force_push_locked");
   }
   const before = await sensitiveOperations(db, orgId);
   const changes = {
-    ...(input.envFilesAsk !== undefined && input.envFilesAsk !== before.envFiles.own
+    ...(input.envFilesAsk !== undefined && input.envFilesAsk !== (before.envFiles.own ?? false)
       ? { envFilesAsk: input.envFilesAsk }
       : {}),
-    ...(input.forcePushAsk !== undefined && input.forcePushAsk !== before.forcePush.own
+    ...(input.forcePushAsk !== undefined && input.forcePushAsk !== (before.forcePush.own ?? false)
       ? { forcePushAsk: input.forcePushAsk }
       : {}),
   };

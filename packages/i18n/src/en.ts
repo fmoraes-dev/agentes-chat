@@ -4471,12 +4471,15 @@ export const en = {
     /** Settings → Approvals, under the workspace's level: env files and force pushes, each a switch (ADR 0173 addendum). */
     envFiles: {
       label: "Env files: always ask",
-      help: "A project's .env file asks a person every time. Off, the original rules apply: a command that names it is refused like a key, and the file tools don't ask. This choice wins over the server's default.",
+      help: "On, a project's .env file asks a person every time. Off (the default), the original rules apply: a command that names it is refused like a key, but the file tools don't ask, so off is not a protection for secrets.",
+      locked:
+        "This isn't offered here, so the original rules apply and it can't be switched on. A choice saved earlier applies again if it is offered.",
     },
     forcePush: {
       label: "Force push: always ask",
-      help: 'An agent can ask to force-push its own branch through the git proxy, and a person approves each push. "Never ask" and "Always approve" don\'t skip it. Other branches stay refused.',
-      locked: "Force pushes are turned off here for every workspace, so this can't be switched on.",
+      help: 'An agent can ask to force-push its own branch through the git proxy, and a person approves each push. Off, a push must be a fast-forward, and turning it off also stops an approval not yet used. "Never ask" and "Always approve" don\'t skip it. Other branches stay refused.',
+      locked:
+        "Force pushes are turned off here, so this can't be switched on. A choice saved earlier applies again if they are turned on.",
     },
   },
   /** Agent settings: what it may start that nobody asked for directly, and which agents it may call (ADR 0131). */
@@ -17135,6 +17138,7 @@ export const en = {
     approval: {
       alwaysUnavailable: "This request can't be approved for good. Approve just this one.",
       forcePushLocked: "Force pushes are turned off here.",
+      envFilesLocked: "Asking for env files isn't available here.",
     },
     mail: {
       accountNotFound: "This mailbox is no longer connected. Connect it again in Connectors.",
