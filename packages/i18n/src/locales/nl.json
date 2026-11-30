@@ -4204,7 +4204,7 @@
     "ownAgents_other": "{{count}} agents hebben een eigen keuze en veranderen niet.",
     "envFiles": {
       "label": "Env-bestanden: altijd vragen",
-      "help": "Het .env-bestand van een project vraagt elke keer een persoon, in plaats van geweigerd te worden als een sleutel. Uit: agenten kunnen het niet lezen of schrijven. Deze keuze gaat voor op de standaardwaarde van de server."
+      "help": "Het .env-bestand van een project vraagt elke keer een persoon. Uit, gelden de oorspronkelijke regels: een opdracht die het noemt wordt geweigerd als een sleutel, en de bestandstools vragen niets. Deze keuze gaat voor op de standaardwaarde van de server."
     },
     "forcePush": {
       "label": "Force push: altijd vragen",

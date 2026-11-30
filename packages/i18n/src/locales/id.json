@@ -4033,7 +4033,7 @@
     "ownAgents_other": "{{count}} agen punya pilihan sendiri dan tidak berubah.",
     "envFiles": {
       "label": "File .env: selalu tanya",
-      "help": "File .env sebuah proyek bertanya kepada seseorang setiap kali, bukan ditolak seperti kunci. Jika mati, agen tidak bisa membaca atau menulisnya. Pilihan ini lebih diutamakan daripada bawaan server."
+      "help": "File .env sebuah proyek bertanya kepada seseorang setiap kali. Jika mati, aturan awal berlaku: perintah yang menyebutnya ditolak seperti kunci, dan alat file tidak bertanya. Pilihan ini lebih diutamakan daripada bawaan server."
     },
     "forcePush": {
       "label": "Force push: selalu tanya",

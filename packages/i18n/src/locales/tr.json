@@ -4178,7 +4178,7 @@
     "ownAgents_other": "{{count}} ajanın kendi seçimi var ve değişmez.",
     "envFiles": {
       "label": "Env dosyaları: her zaman sor",
-      "help": "Bir projenin .env dosyası, anahtar gibi reddedilmek yerine her seferinde bir kişiye sorar. Kapalıyken ajanlar onu okuyamaz da yazamaz da. Bu seçim sunucunun varsayılanından önce gelir."
+      "help": "Bir projenin .env dosyası her seferinde bir kişiye sorar. Kapalıyken özgün kurallar geçerlidir: dosyayı anan bir komut anahtar gibi reddedilir, dosya araçları ise sormaz. Bu seçim sunucunun varsayılanından önce gelir."
     },
     "forcePush": {
       "label": "Force push: her zaman sor",

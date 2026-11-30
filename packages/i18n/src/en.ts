@@ -4685,7 +4685,7 @@ export const en = {
     /** Settings → Approvals, under the workspace's level: env files and force pushes, each a switch (ADR 0173 addendum). */
     envFiles: {
       label: "Env files: always ask",
-      help: "A project's .env file asks a person every time, instead of being refused like a key. Off, agents can't read or write it. This choice wins over the server's default.",
+      help: "A project's .env file asks a person every time. Off, the original rules apply: a command that names it is refused like a key, and the file tools don't ask. This choice wins over the server's default.",
     },
     forcePush: {
       label: "Force push: always ask",
