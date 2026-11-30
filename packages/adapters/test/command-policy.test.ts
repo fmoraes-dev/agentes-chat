@@ -470,6 +470,12 @@ describe("secrets are refused to every read tool", () => {
     expect(asks("Bash", { command: "head < .env" })).toEqual(only);
     expect(asks("Bash", { command: "cat api/.env && ls" })).toEqual(only);
     expect(asks("Bash", { command: "cat ../.env" })).toEqual(only);
+    // A redirect writes the file, so it asks as `tee .env` does; into any other file it stays a plain read.
+    for (const command of ["echo A=1 > .env", "echo A=1 >.env", "printf x >> .env.local"]) {
+      expect([command, asks("Bash", { command })]).toEqual([command, only]);
+    }
+    expect(asks("Bash", { command: "echo hi > x.txt" }).plain).toBe(true);
+    expect(asks("Bash", { command: "cat .env.example > y" })).toEqual({ secret: false, env: false, plain: true });
     // The edit tools name one too; a key or a token stays refused, as before.
     expect(asks("Edit", { file_path: "/w/dev/repos/acme/app/.env" })).toEqual(only);
     expect(asks("Write", { file_path: ".env.local" }).env).toBe(true);
@@ -508,6 +514,7 @@ describe("secrets are refused to every read tool", () => {
     for (const [code, language] of [
       ["source .env && npm start", "bash"],
       ["cat api/.env.local", "bash"],
+      ["echo A=1 > .env", "bash"],
       ['from dotenv import dotenv_values\nprint(dotenv_values(".env"))', "python"],
       ['open("./api/.env.production").read()', "python"],
       ["require('fs').readFileSync('.env', 'utf8')", "node"],

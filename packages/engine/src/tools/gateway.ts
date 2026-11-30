@@ -1911,11 +1911,12 @@ export function createToolGateway(deps: {
         // A card of a run doing a routine's job (its own run, or one its report or a teammate's answer woke:
         // `ownJobBrief`) offers "Sempre nesta rotina" where the action can be its own: the narrower word for the same
         // job. Not for an agent that always asks: its routine's own actions ask too.
-        const own = keysAsk
-          ? keysAsk
-          : keysAsk === null && ownJobBrief
-            ? await routineKind(ctx, ownJobBrief, tool, call.input)
-            : null;
+        const own =
+          keysAsk && !always
+            ? keysAsk
+            : keysAsk === null && ownJobBrief
+              ? await routineKind(ctx, ownJobBrief, tool, call.input)
+              : null;
         return askPerson(why, own ?? remember);
       }
       const runCtx: ToolContext = { ...ctx, toolUseId: call.toolUseId };
