@@ -12,6 +12,7 @@ import {
   type CommandProfile,
   type CommandScope,
   commandCall,
+  ENV_ASK_RULES,
   homeSecretBashRules,
   INLINE_CODE_DENY_RULES,
   localVerdict,
@@ -1688,10 +1689,10 @@ export const ALWAYS_DENY_RULES: readonly string[] = [
 
 /**
  * A `work` turn's `ask` rules, which outrank allow rules: every push, and code given inline to an interpreter, which
- * `Bash(node *)`, `Bash(python3 *)` would otherwise allow. Both reach our prompt tool, so the server decides (a
- * mission's card; outside one, ordinary work).
+ * `Bash(node *)`, `Bash(python3 *)` would otherwise allow, and a read of an env file, which `Read` would allow. All
+ * reach our prompt tool, so the server decides (a mission's card; outside one, ordinary work, and an env file asks).
  */
-const WORK_ASK_RULES: readonly string[] = [...PUSH_ASK_RULES, ...INLINE_CODE_DENY_RULES];
+const WORK_ASK_RULES: readonly string[] = [...PUSH_ASK_RULES, ...INLINE_CODE_DENY_RULES, ...ENV_ASK_RULES];
 
 /** What a `plan` turn never gets: edits. Reading the web is a read (ADR 0109). */
 const PLAN_DENY = ["Edit", "Write", "NotebookEdit"];
@@ -1771,7 +1772,7 @@ export function claudePermissionSettings(
           ...(opts.promptReads ? [] : gitC(GIT_READ.flatMap((c) => [`Bash(git ${c})`, `Bash(git ${c} *)`]))),
           ...missionFolderRules(missionFolder, ["Read"]),
         ],
-        ask: [...PUSH_ASK_RULES],
+        ask: [...PUSH_ASK_RULES, ...ENV_ASK_RULES],
         deny: [...PLAN_DENY, ...ALWAYS_DENY_RULES, ...INLINE_CODE_DENY_RULES, ...homeDeny],
       },
     };

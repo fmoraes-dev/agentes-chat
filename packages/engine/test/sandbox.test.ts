@@ -41,6 +41,7 @@ import {
   updateSandboxSettings,
   vaultUpdateText,
 } from "../src";
+import { addApprovalRules } from "../src/approval-rules";
 import { addMember, addUser, type Fixture, setup } from "./fixtures";
 import { connectedComputer, pairMachine, RUNNER } from "./machine-fixtures";
 
@@ -859,6 +860,53 @@ describe("commands the computer holds for a person (ADR 0053 §3)", () => {
     await f.tools?.executeApproved(ctx, { ...asked.approval, status: "approved" });
     expect(execs()).toHaveLength(2);
   });
+});
+
+describe("an env file asks a person every time (ADR 0173 addendum)", () => {
+  const invoke = (ctx: ToolContext, name: string, input: Record<string, unknown>) =>
+    f.tools?.invoke(ctx, { toolUseId: crypto.randomUUID(), name, input });
+  const asked = async (ctx: ToolContext, name: string, input: Record<string, unknown>) => {
+    const outcome = await invoke(ctx, name, input);
+    if (outcome?.type !== "approval") throw new Error(`expected an approval for ${name}, got ${outcome?.type}`);
+    return outcome.approval;
+  };
+
+  for (const level of ["risky", "never"] as const) {
+    test(`at ${level}: read_file, write_file and run_code ask first, keep nothing, and the approved call runs once`, async () => {
+      f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+      await f.db.update(schema.agents).set({ approvalsLevel: level }).where(eq(schema.agents.id, f.agent.id));
+      const { runner } = await connectedComputer(f, { exec: () => ({ exitCode: 0, stdout: "ok", stderr: "" }) });
+      const ctx = await runCtx();
+      const sent = () => runner.sent.filter((s) => s.type === "request").length;
+      const before = sent();
+      // A saved rule for the whole tool and a reason from the agent cover nothing here.
+      await addApprovalRules(
+        f.db,
+        { orgId: f.org.id, agentId: f.agent.id, connectionId: null },
+        { tool: "run_code", actions: [] },
+        f.owner.id,
+      );
+      const write = await asked(ctx, "write_file", { path: "api/.env.local", content: "A=1", why: WHY });
+      const read = await asked(ctx, "read_file", { path: "api/.env.local" });
+      const bash = await asked(ctx, "run_code", { language: "bash", code: "source .env && npm start", why: WHY });
+      const python = await asked(ctx, "run_code", { language: "python", code: 'print(open(".env").read())' });
+      // Nothing reached the computer, and no card offers "Aprovar sempre".
+      expect(sent()).toBe(before);
+      for (const card of [write, read, bash, python]) expect(card.approveAlways).toBeNull();
+      expect(write.why).toBe(WHY);
+      // What a person approved runs, once: asked again, it asks again.
+      expect((await f.tools?.executeApproved(ctx, { ...write, status: "approved" }))?.isError).toBeFalsy();
+      expect((await f.tools?.executeApproved(ctx, { ...read, status: "approved" }))?.content).toContain("A=1");
+      await asked(ctx, "read_file", { path: "api/.env.local" });
+      await asked(ctx, "run_code", { language: "bash", code: "source .env && npm start" });
+      // A name that holds no values is a plain file, at every level.
+      expect(await call(ctx, "read_file", { path: ".env.example" })).toMatchObject({ isError: true });
+      expect((await call(ctx, "write_file", { path: ".env.example", content: "A=" })).isError).toBeFalsy();
+      expect(await call(ctx, "run_code", { language: "bash", code: "cp .env.example env.txt" })).toMatchObject({
+        isError: false,
+      });
+    });
+  }
 });
 
 describe("the agent's computer API", () => {
