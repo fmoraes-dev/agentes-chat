@@ -93,6 +93,7 @@ import type {
   ScopeGrant,
   SearchHit,
   SecretRequest,
+  SensitiveOperations,
   ServerTelemetry,
   SidebarItem,
   SidebarItems,
@@ -344,6 +345,8 @@ export interface FakeState {
   lodiSwitches?: { teamWatch?: boolean; welcomePeople?: boolean };
   /** The workspace's approvals level (ADR 0173); unset: `risky`. */
   approvalsLevel?: "always" | "risky" | "never";
+  /** Env files and force pushes: the workspace's choices (`envFilesAsk`, `forcePushAsk`) and the server's (`forceInstance`: unset, allowed). */
+  sensitive?: { envFilesAsk?: boolean | null; forcePushAsk?: boolean | null; forceInstance?: boolean };
   memories: Memory[];
   proposals: Proposal[];
   reactions: Record<string, ReactionCount[]>;
@@ -744,6 +747,15 @@ const lodiPrefs = (state: FakeState): LodiPrefs =>
   lodiPrefsOf({ weekOff: false, dayOff: false, timezone: "America/Sao_Paulo", ...state.teamWeek });
 
 /** The GIFs and stickers settings as the server sends them (defaults: everything on and available). */
+/** `settings.sensitiveOperations` as the backend works it out: the workspace's choice over the server's, force pushes under the server's ceiling. */
+function sensitiveOperations(state: FakeState): SensitiveOperations {
+  const { envFilesAsk = null, forcePushAsk = null, forceInstance = true } = state.sensitive ?? {};
+  return {
+    envFiles: { on: envFilesAsk ?? false, instance: false, own: envFilesAsk },
+    forcePush: { on: forceInstance && (forcePushAsk ?? true), instance: forceInstance, own: forcePushAsk },
+  };
+}
+
 function mediaSettings(state: FakeState): Pick<OrgSettings, MediaSetting> {
   return {
     gifs: state.media?.gifs ?? true,
@@ -2279,6 +2291,7 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
         teamWatch: state.lodiSwitches?.teamWatch ?? true,
         welcomePeople: state.lodiSwitches?.welcomePeople ?? true,
         approvalsLevel: state.approvalsLevel ?? "risky",
+        sensitiveOperations: sensitiveOperations(state),
         ...mediaSettings(state),
         mode: personalOrg(orgId) ? "personal" : "team",
         // Money: admins only, like the backend.
@@ -2292,6 +2305,14 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
           if (everyAgent || a.approvalsLevelOwn === false)
             Object.assign(a, { approvalsLevel: level, approvalsLevelOwn: false });
         return { level, ownAgents: state.agents.filter((a) => a.approvalsLevelOwn === true).length };
+      },
+      setSensitiveOperations: async (orgId, input) => {
+        log("orgs.setSensitiveOperations", orgId, input);
+        // As the backend: force push on is refused where the server refuses it.
+        if (input.forcePushAsk === true && state.sensitive?.forceInstance === false)
+          throw new ApiError(409, "approval.force_push_locked", "Force pushes are off here");
+        state.sensitive = { ...state.sensitive, ...input };
+        return sensitiveOperations(state);
       },
       updateSettings: async (orgId, input) => {
         log("orgs.updateSettings", orgId, input);

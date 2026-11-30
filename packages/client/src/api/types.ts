@@ -3053,6 +3053,21 @@ export interface OrgSettings {
   mode?: WorkspaceMode;
   /** What agents without their own choice ask before acting (ADR 0173); absent from an older server. */
   approvalsLevel?: ApprovalsLevel;
+  /** Env files and force pushes: what the workspace chose and the server allows (ADR 0173 addendum); absent from an older server. */
+  sensitiveOperations?: SensitiveOperations;
+}
+
+/** One sensitive operation: what the workspace gets (`on`), what the server says (`instance`) and its own choice (`own`, null follows the server). */
+export interface SensitiveChoice {
+  on: boolean;
+  instance: boolean;
+  own: boolean | null;
+}
+
+/** Env files and force pushes: each asks a person every time when on. A server that refuses force pushes locks that one off. */
+export interface SensitiveOperations {
+  envFiles: SensitiveChoice;
+  forcePush: SensitiveChoice;
 }
 
 /** `OrgSettings` the server works out itself, or sets through its own call: never in a PATCH. */
@@ -3062,7 +3077,8 @@ export type ReadOnlyOrgSettings =
   | "voiceAvailable"
   | "speechState"
   | "speechOwner"
-  | "approvalsLevel";
+  | "approvalsLevel"
+  | "sensitiveOperations";
 
 /** Whether voice becomes text on this server (`OrgSettings.speechState`). */
 export type SpeechState = "ready" | "installing" | "none" | "failed";

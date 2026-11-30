@@ -9949,6 +9949,21 @@
       "other": "{{count}} agents have their own choice and won't change."
     }
   },
+  "approvalsLevel.envFiles.label": {
+    "value": "Env files: always ask"
+  },
+  "approvalsLevel.envFiles.help": {
+    "value": "A project's .env file asks a person every time, instead of being refused like a key. Off, agents can't read or write it. This choice wins over the server's default."
+  },
+  "approvalsLevel.forcePush.label": {
+    "value": "Force push: always ask"
+  },
+  "approvalsLevel.forcePush.help": {
+    "value": "An agent can ask to force-push its own branch through the git proxy, and a person approves each push. \"Never ask\" and \"Always approve\" don't skip it. Other branches stay refused."
+  },
+  "approvalsLevel.forcePush.locked": {
+    "value": "Force pushes are turned off here for every workspace, so this can't be switched on."
+  },
   "brakes.title": {
     "value": "Work nobody asked for"
   },
@@ -40668,6 +40683,9 @@
   "errors.approval.alwaysUnavailable": {
     "value": "This request can't be approved for good. Approve just this one."
   },
+  "errors.approval.forcePushLocked": {
+    "value": "Force pushes are turned off here."
+  },
   "errors.mail.accountNotFound": {
     "value": "This mailbox is no longer connected. Connect it again in Connectors."
   },
@@ -45281,6 +45299,9 @@
   "audit.change.accentChanged": {
     "value": "Changed the workspace's accent color"
   },
+  "audit.change.sensitiveOperations": {
+    "value": "Changed what asks a person for env files and force pushes"
+  },
   "audit.change.pattern": {
     "value": "{{verb}} {{area}}"
   },
@@ -47452,6 +47473,24 @@
   },
   "work.handed.step": {
     "value": "step {{current}} of {{total}}"
+  },
+  "work.handed.failedGroup": {
+    "value": {
+      "one": "{{count}} agent didn't finish",
+      "other": "{{count}} agents didn't finish"
+    }
+  },
+  "work.handed.failedGroupWhy": {
+    "value": {
+      "one": "{{count}} agent didn't finish: {{why}}",
+      "other": "{{count}} agents didn't finish: {{why}}"
+    }
+  },
+  "work.handed.noAi": {
+    "value": "no AI available"
+  },
+  "work.handed.hide": {
+    "value": "Hide"
   },
   "work.duration.minutes": {
     "value": {
@@ -59571,23 +59610,5 @@
   },
   "live.sheet.fn.YEARFRAC": {
     "value": "The share of a year between two dates"
-  },
-  "work.handed.noAi": {
-    "value": "no AI available"
-  },
-  "work.handed.hide": {
-    "value": "Hide"
-  },
-  "work.handed.failedGroup": {
-    "value": {
-      "one": "{{count}} agent didn't finish",
-      "other": "{{count}} agents didn't finish"
-    }
-  },
-  "work.handed.failedGroupWhy": {
-    "value": {
-      "one": "{{count}} agent didn't finish: {{why}}",
-      "other": "{{count}} agents didn't finish: {{why}}"
-    }
   }
 }
