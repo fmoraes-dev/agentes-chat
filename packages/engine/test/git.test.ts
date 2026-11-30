@@ -42,6 +42,7 @@ import {
   setAgentScopes,
   setForcePushAsk,
   setOrgStanding,
+  setSensitiveOperations,
   type ToolContext,
   verifyGitToken,
   ZERO_OID,
@@ -1311,6 +1312,25 @@ describe("force push of an own branch (FORCE_PUSH_ASK)", () => {
     expect(off).not.toContain("request_force_push");
     expect(await audits("git.force_push")).toHaveLength(0);
     setForcePushAsk(true);
+    expect(await force()).toContain("unpack ok");
+    expect((await audits("git.force_push")).map((a) => a.details.approvalId)).toEqual([request.id]);
+  });
+
+  test("on, then a workspace turns it off: no tool, no approval read, upstream's refusal; back on, the approval counts again", async () => {
+    const { w, t, force } = await rigged(true);
+    const request = await approved(t);
+    await setSensitiveOperations(f.db, f.owner.id, f.org.id, { forcePushAsk: false });
+    // The tool is no longer offered here, and the approval taken before is not read.
+    const offered = async () => (await t.gateway.list(t.ctx)).map((tool) => tool.name);
+    expect(await offered()).not.toContain("request_force_push");
+    expect(answered(await ask(t)).isError).toBe(true);
+    const off = await force();
+    expect(off).toContain("not a fast-forward (force pushes are not allowed)");
+    expect(off).not.toContain("request_force_push");
+    expect(receivePacks(w)).toBe(0);
+    // Following the server again (which allows it): offered, and the approval still within its 15 minutes goes once.
+    await setSensitiveOperations(f.db, f.owner.id, f.org.id, { forcePushAsk: null });
+    expect(await offered()).toContain("request_force_push");
     expect(await force()).toContain("unpack ok");
     expect((await audits("git.force_push")).map((a) => a.details.approvalId)).toEqual([request.id]);
   });

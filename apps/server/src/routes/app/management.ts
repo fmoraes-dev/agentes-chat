@@ -88,6 +88,7 @@ import {
   setMySidebarToolOrder,
   setMySidebarView,
   setMyStatus,
+  setSensitiveOperations,
   setShowActivity,
   setStartPage,
   setStopReason,
@@ -199,6 +200,28 @@ const IssuesView = z
       "How you look at Tarefas in one workspace: `board` or `list`, grouped by `stage`, `assignee` or `priority`, in `manual` order (the board's), by `priority`, by `due` date or by the last change (`updated`), what the cards show (`fields`), the assignee filter (`agent:<id>`, `person:<id>`, `none`), the priority filter and the label filter (empty: every task), which finished tasks show (`all`, `recent`: changed in the last 7 days, `hidden`), whether canceled tasks show, whether groups with no task show (`hideEmpty`), the groups folded shut (`collapsed`: column ids, assignee keys or priorities), and the widths given to the list's columns in pixels (`widths`: `title` and the card fields; only the ones changed, each between its column's least and most).",
   });
 
+const SensitiveChoice = z.object({
+  on: z.boolean().openapi({ description: "What the workspace gets: its own choice, else what the server says." }),
+  instance: z.boolean().openapi({
+    description:
+      "What the server says (`ENV_FILES_ASK`, `FORCE_PUSH_ASK`). For force pushes it is a ceiling: false means off for every workspace, and the apps show the switch locked.",
+  }),
+  own: z.boolean().nullable().openapi({ description: "The workspace's own choice; null follows the server." }),
+});
+
+const SensitiveOperationsView = z
+  .object({
+    envFiles: SensitiveChoice.openapi({
+      description:
+        "A project's env file asks a person every time (on) or is refused like a key (off); the workspace's choice wins over the server's, both ways (ADR 0173 addendum).",
+    }),
+    forcePush: SensitiveChoice.openapi({
+      description:
+        'An agent may ask to force-push its own branch, a person approving each push (ADR 0024 addendum). Never lifted by "Nunca perguntar" or "Aprovar sempre".',
+    }),
+  })
+  .openapi("SensitiveOperations");
+
 const Settings = z
   .object({
     name: z.string(),
@@ -261,6 +284,10 @@ const Settings = z
     approvalsLevel: ApprovalsLevel.openapi({
       description:
         "What every agent without its own choice asks before acting (ADR 0173). `risky` by default. Set with `PUT …/approvals-level`.",
+    }),
+    sensitiveOperations: SensitiveOperationsView.openapi({
+      description:
+        "Read only: what the workspace and the server decide about env files and force pushes (set with `PUT …/sensitive-operations`).",
     }),
     voiceAvailable: z.boolean().openapi({
       description: "Read only: this server has a speech engine now, from its environment or from its owner's Settings.",
@@ -809,6 +836,32 @@ export function managementRoutes(deps: AppDeps) {
         pubsub: adapters.pubsub,
       });
       return c.json(out, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/organizations/{orgId}/sensitive-operations",
+      tags: ["Organization"],
+      security,
+      summary: "Choose, for the workspace, whether env files and force pushes ask a person (owners and administrators)",
+      description:
+        "Names only what changes: `envFilesAsk` (true asks every time, false refuses like a key, null follows the server) and `forcePushAsk` (false turns it off here, null follows the server; true is 409 `approval.force_push_locked` while the server refuses force pushes). Audited as `organization.sensitive_operations`.",
+      request: {
+        params: OrgParams,
+        body: body(
+          z.object({
+            envFilesAsk: z.boolean().nullable().optional(),
+            forcePushAsk: z.boolean().nullable().optional(),
+          }),
+        ),
+      },
+      responses: { 200: json(SensitiveOperationsView), ...errors },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      return c.json(await setSensitiveOperations(db, c.get("user").id, orgId, c.req.valid("json")), 200);
     },
   );
 

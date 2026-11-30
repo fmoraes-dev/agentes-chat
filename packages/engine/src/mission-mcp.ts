@@ -14,6 +14,7 @@ import { getAgentCached } from "./agents";
 import { recordAudit } from "./audit";
 import { kickRoomQueue } from "./computer-queue";
 import { getContextItems, personMayRead } from "./context/items";
+import { envFilesAsk } from "./env-files";
 import { ValidationError } from "./errors";
 import { cutText } from "./format";
 import { readAtToolBoundary } from "./live-steer";
@@ -302,8 +303,9 @@ export function createMissionRunToolSource(deps: Omit<MissionDeps, "db">): ToolS
               masked(input) as Record<string, unknown>,
             );
             if (local) return { content: local };
+            const envAsks = await envFilesAsk(c.db, c.orgId);
             const filesOnly = !canRun && granted.has(grantKey(null, SANDBOX_FILES_SCOPE));
-            return { content: runPermissionPrompt(input, { canRun, asksFirst, filesOnly }) };
+            return { content: runPermissionPrompt(input, { canRun, asksFirst, filesOnly, envAsks }) };
           }
           if (!live) return refused("mission.not_allowed", "This conversation has no open mission.");
           // Like its other tools: only a run its owner or a decider is behind, or one it woke, makes the mission act.

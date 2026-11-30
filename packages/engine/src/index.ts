@@ -375,6 +375,7 @@ export * from "./screen";
 export * from "./search";
 export * from "./secrets";
 export * from "./send-file-tools";
+export * from "./sensitive-operations";
 export * from "./server-tasks";
 export * from "./session-screening";
 export * from "./settings-proposals";

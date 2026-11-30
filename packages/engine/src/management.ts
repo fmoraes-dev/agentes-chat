@@ -36,6 +36,7 @@ import {
 } from "./media";
 import { can, lockOrgMembers, requireActiveMembership, requirePermission } from "./organizations";
 import { isRightHand, rightHandPermanent } from "./right-hand";
+import { type SensitiveOperations, sensitiveOperations } from "./sensitive-operations";
 import type { AccountSwitch } from "./spill";
 import { type ApprovalsLevel, DEFAULT_APPROVALS_LEVEL } from "./tools/run-policy";
 import {
@@ -102,6 +103,8 @@ export interface OrgSettings extends MediaSettings {
   rightHandLearns: boolean;
   /** What agents without their own choice ask before acting (ADR 0173). Set with `setWorkspaceApprovalsLevel`. */
   approvalsLevel: ApprovalsLevel;
+  /** What the workspace and the server decide about env files and force pushes. Set with `setSensitiveOperations`. */
+  sensitiveOperations: SensitiveOperations;
 }
 
 export const TEAM_SIZES = ["solo", "small", "medium", "large"] as const;
@@ -130,6 +133,7 @@ export async function getOrgSettings(db: Database, actorId: string, orgId: strin
     welcomePeople: s?.welcomePeople ?? true,
     rightHandLearns: s?.rightHandLearns ?? true,
     approvalsLevel: s?.approvalsLevel ?? DEFAULT_APPROVALS_LEVEL,
+    sensitiveOperations: await sensitiveOperations(db, orgId),
     ...mediaSettingsFrom(s),
   };
 }

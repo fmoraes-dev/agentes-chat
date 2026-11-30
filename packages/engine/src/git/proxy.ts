@@ -549,9 +549,9 @@ async function proxyGit(
         ok = host.descends ? await host.descends(at, bearer, parsed.path, cmd.oldOid, oid).catch(() => false) : false;
       }
       if (!ok) {
-        // With `FORCE_PUSH_ASK` an approved `request_force_push` of this branch, not yet spent, lets it through.
+        // Where the workspace allows it (`forcePushAsk`) an approved `request_force_push` of this branch, not yet spent, lets it through.
         const branch = own.get(cmd.ref);
-        const key = forcePushAsk() && branch ? pushGrantKey(repoName, branch) : null;
+        const key = branch && (await forcePushAsk(deps.db, claims.orgId)) ? pushGrantKey(repoName, branch) : null;
         const approval = key && mayForce ? (await forcePushGrants(deps.db, granting, [key], now)).get(key) : undefined;
         if (approval) forced.set(cmd.ref, approval);
         else {
