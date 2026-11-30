@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSION: v0.1.19-fmoraes.2
+  VERSION: v0.1.19-fmoraes.3
   IMAGE: ghcr.io/fmoraes-dev/agentes
   BASE_NAME: docker.io/oven/bun:1.4.4
 
@@ -83,6 +83,16 @@ jobs:
             packages/engine/test/missions.test.ts \
             apps/server/test/runner/brain.test.ts apps/server/test/runner/delegated-tools.test.ts \
             apps/server/test/runner/mission-runner.test.ts apps/server/test/runner/permission-prompt.test.ts
+      # The per-workspace switches for env files and force push: the setting and its migration, the git proxy and its
+      # branch patterns, the runner's command gate, the config schema, the Settings screen and the strings it reads.
+      - name: Approvals switch tests
+        run: |
+          bun test packages/engine/test/sensitive-operations.test.ts apps/server/test/sensitive-operations.test.ts \
+            packages/engine/test/git.test.ts packages/engine/test/git-hosts.test.ts \
+            packages/engine/test/bridge.test.ts packages/engine/test/computer-sentence.test.ts \
+            apps/server/test/runner/command-gate.test.ts packages/config/src/index.test.ts \
+            apps/web/test/change-when-asks.test.tsx apps/web/test/i18n-guard.test.ts apps/web/test/i18n-locale.test.ts \
+            packages/i18n
 
   image:
     name: Image (full build, amd64)
