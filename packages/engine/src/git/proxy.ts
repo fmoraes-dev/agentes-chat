@@ -17,6 +17,7 @@ import {
   branchBlock,
   branchTrail,
   claimForcePush,
+  deletionCount,
   forcePushGrants,
   githubToken,
   guardedWhenMissing,
@@ -503,6 +504,8 @@ async function proxyGit(
   const patterned = new Map<string, { branch: string; cmd: RefCommand }>();
   /** The new branches among them: nothing to ask, written down as created once the host says they landed. */
   const creating = new Set<string>();
+  /** The deletions of each new branch counted before its push goes up: a creation read after a later deletion is stale. */
+  const generations: Record<string, number> = {};
   for (const cmd of request.commands) {
     const verdict = refRule(cmd, agent.handle, agent.previousHandles, host.id, patterns);
     if ("refused" in verdict) {
@@ -547,8 +550,14 @@ async function proxyGit(
       const fits = facts !== null && patternFits(patterns, branch, facts.defaultBranch);
       const block = facts ? branchBlock(facts, branch, false) : "unknown";
       if (cmd.oldOid === ZERO_OID) {
-        if (fits && block === "missing" && facts && !guardedWhenMissing(facts, branch)) creating.add(ref);
-        else {
+        if (fits && block === "missing" && facts && !guardedWhenMissing(facts, branch)) {
+          creating.add(ref);
+          generations[ref] = await deletionCount(
+            deps.db,
+            { orgId: claims.orgId, connectionId: connection.id, repo: repoName },
+            ref,
+          );
+        } else {
           const why = !facts
             ? `${host.label} didn't answer: nothing was pushed, try again`
             : fits && block === "missing"
@@ -713,7 +722,9 @@ async function proxyGit(
         ...(granted.size > 0 ? { grants: Object.fromEntries([...granted].map(([ref, g]) => [ref, g.grant])) } : {}),
         ...(forced.size > 0 ? { forceApprovals: [...forced.values()] } : {}),
         ...(landed.length > 0 ? { landed } : {}),
-        ...(landed.some((r) => creating.has(r)) ? { created: landed.filter((r) => creating.has(r)) } : {}),
+        ...(landed.some((r) => creating.has(r))
+          ? { created: landed.filter((r) => creating.has(r)), gens: generations }
+          : {}),
       },
     }).catch(() => undefined);
   }

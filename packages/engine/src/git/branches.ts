@@ -248,6 +248,29 @@ export async function claimForcePush(
   });
 }
 
+/** The audit entry that ends a branch's trail: written before the host is asked to delete (`delete_branches`). */
+export const BRANCH_DELETE_AUDIT = "git.branch_delete";
+
+/** How many deletions of the branch our tools recorded in the repository: the generation its trail is read at. */
+export async function deletionCount(
+  db: Executor,
+  at: { orgId: string; connectionId: string; repo: string },
+  ref: string,
+): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.orgId, at.orgId),
+        eq(auditLog.action, BRANCH_DELETE_AUDIT),
+        eq(auditLog.targetId, at.repo),
+        sql`${auditLog.details} @> ${JSON.stringify({ connectionId: at.connectionId, deleted: [ref] })}::jsonb`,
+      ),
+    );
+  return row?.n ?? 0;
+}
+
 /**
  * What the proxy saw of a branch under the server's patterns (`FORCE_PUSH_BRANCHES`, ADR 0024 addendum), from its
  * `git.push` entries on one connection and repository: who created it (the latest push that lists the ref in
@@ -277,10 +300,11 @@ export async function branchTrail(
       .limit(1);
     return row;
   };
-  const made = await latest({ created: [ref] });
-  // A deletion through our tools ends what it created: a branch of that name that comes back later was not made by it.
-  const gone = made ? await latest({ deleted: [ref] }, "git.branch_delete") : undefined;
-  const alive = made && !(gone && gone.at >= made.at) ? made : undefined;
+  // A deletion through our tools ends what it created: a branch of that name that comes back later was not made by
+  // it. Only a creation read at the current generation counts (`gens`, the deletions counted when its push began),
+  // so a creation that lands late, after a deletion, never outranks it.
+  const gen = await deletionCount(db, at, ref);
+  const alive = await latest({ created: [ref], ...(gen > 0 ? { gens: { [ref]: gen } } : {}) });
   const last = await latest({ landed: [ref] });
   // Any later push the proxy let through there counts, landed or not (a push read with no pattern on, an answer too
   // long to read): an outcome it doesn't know is not "nothing changed".
