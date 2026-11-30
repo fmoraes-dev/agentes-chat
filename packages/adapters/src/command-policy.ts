@@ -1878,6 +1878,8 @@ export interface RepoFacts {
   protectedBranches(): Promise<readonly string[]>;
   /** Every push URL of the remote (or of a URL as git rewrites it) is our git proxy's; false when unknown. */
   viaProxy(remote: string): Promise<boolean>;
+  /** `viaProxy`, and on the host of the server this computer is paired with (a proxy URL's shape alone proves nothing). */
+  viaHub(remote: string): Promise<boolean>;
 }
 
 /** Our git proxy (ADR 0024): `…/api/git/<org>/<connection>/<owner>/<repo>.git`. */
@@ -1951,7 +1953,7 @@ export async function heldPush(push: GitPush, facts: RepoFacts, own: readonly st
     if (ref.force) {
       // Through our git proxy the server decides: it takes a force push only of a branch the agent created, with a
       // person's approval each time (ADR 0024 addendum), and tells the agent why when it refuses.
-      if (await facts.viaProxy(await pushRemote({ remote }, facts))) continue;
+      if (await facts.viaHub(await pushRemote({ remote }, facts))) continue;
       return {
         what: `This is a force push to ${branch}, a branch others may share`,
         instead: "Or push without force, after bringing in what changed there (git pull --rebase).",
