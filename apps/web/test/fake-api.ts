@@ -366,8 +366,13 @@ export interface FakeState {
   lodiSwitches?: { teamWatch?: boolean; welcomePeople?: boolean };
   /** The workspace's approvals level (ADR 0173); unset: `risky`. */
   approvalsLevel?: "always" | "risky" | "never";
-  /** Env files and force pushes: the workspace's choices (`envFilesAsk`, `forcePushAsk`) and the server's (`forceInstance`: unset, allowed). */
-  sensitive?: { envFilesAsk?: boolean | null; forcePushAsk?: boolean | null; forceInstance?: boolean };
+  /** Env files and force pushes: the workspace's stored switches (`envFilesAsk`, `forcePushAsk`; unset = off) and whether the server unlocks them (`envInstance`, `forceInstance`; unset = unlocked). */
+  sensitive?: {
+    envFilesAsk?: boolean | null;
+    forcePushAsk?: boolean | null;
+    envInstance?: boolean;
+    forceInstance?: boolean;
+  };
   memories: Memory[];
   /** Agents' notebooks by agent id; none: both pages empty, the shared one editable. */
   notebooks?: Record<string, { shared: NotebookPage | null; mine: NotebookPage }>;
@@ -781,12 +786,12 @@ const lodiPrefs = (state: FakeState): LodiPrefs =>
   lodiPrefsOf({ weekOff: false, dayOff: false, timezone: "America/Sao_Paulo", ...state.teamWeek });
 
 /** The GIFs and stickers settings as the server sends them (defaults: everything on and available). */
-/** `settings.sensitiveOperations` as the backend works it out: the workspace's choice over the server's, force pushes under the server's ceiling. */
+/** `settings.sensitiveOperations` as the backend works it out: on only where the server unlocks the switch and the workspace turned it on. */
 function sensitiveOperations(state: FakeState): SensitiveOperations {
-  const { envFilesAsk = null, forcePushAsk = null, forceInstance = true } = state.sensitive ?? {};
+  const { envFilesAsk = null, forcePushAsk = null, envInstance = true, forceInstance = true } = state.sensitive ?? {};
   return {
-    envFiles: { on: envFilesAsk ?? false, instance: false, own: envFilesAsk },
-    forcePush: { on: forceInstance && (forcePushAsk ?? true), instance: forceInstance, own: forcePushAsk },
+    envFiles: { on: envInstance && (envFilesAsk ?? false), instance: envInstance, own: envFilesAsk },
+    forcePush: { on: forceInstance && (forcePushAsk ?? false), instance: forceInstance, own: forcePushAsk },
   };
 }
 
@@ -2355,7 +2360,9 @@ export function createFakeHttpApi(state: FakeState): Omit<HttpApi, FakedParts> {
       },
       setSensitiveOperations: async (orgId, input) => {
         log("orgs.setSensitiveOperations", orgId, input);
-        // As the backend: force push on is refused where the server refuses it.
+        // As the backend: turning one on is refused where the server doesn't unlock it, turning off never is.
+        if (input.envFilesAsk === true && state.sensitive?.envInstance === false)
+          throw new ApiError(409, "approval.env_files_locked", "Env files are off here");
         if (input.forcePushAsk === true && state.sensitive?.forceInstance === false)
           throw new ApiError(409, "approval.force_push_locked", "Force pushes are off here");
         state.sensitive = { ...state.sensitive, ...input };

@@ -96,18 +96,23 @@ An agent picked seven orphan branches to delete and ran `git push origin --delet
 
 **What was.** The proxy takes fast-forwards only: a ref whose new tip doesn't descend from the old one is refused, the agent's own branches too, so a rebased `agentes/{handle}/…` could never be pushed. It judges the result, not the spelling, so `--force`, `-f`, `--force-with-lease`, `+refspec`, `+HEAD`, a wrapper, `sh -c` or an alias all land on it the same way. The computer's own check (`heldPush`) adds its refusals before: a force push to someone else's branch through the proxy never runs, and the default, protected, `--mirror`, `--all`, `--prune` and deleting have their own rules. On a direct remote (not our proxy) it asks a person for a force push to a branch that isn't the agent's own, and lets one to the agent's own branch go, as it lets any push there.
 
-**The switch.** `FORCE_PUSH_ASK` (default `false`, declared in `packages/config/src/schema.ts`) picks, for one instance, between that (off: upstream's behavior, byte for byte: no tool, the same refusal) and a person's approval each time (on). The server holds it alone (`setForcePushAsk` at boot, `force-push.ts`): the computer already hands an own-branch push to the proxy whatever the setting, so a runner needs nothing set and no protocol step changes.
+**The switch.** `FORCE_PUSH_ASK` (default `false`, declared in `packages/config/src/schema.ts`) says, for one instance, whether a person's approval each time is available at all (off: upstream's behavior, byte for byte: no tool, the same refusal, and every workspace's switch locked off); each workspace's switch then decides (below). The server holds it alone (`setForcePushAsk` at boot, `force-push.ts`): the computer already hands an own-branch push to the proxy whatever the setting, so a runner needs nothing set and no protocol step changes.
 
 **With it on.** `request_force_push(repo, branch, why)` joins the git tools of every host (`gitlab_request_force_push`…), for the agent's own branches only (`agentes/{handle}/…`, previous handles too; anything else is refused before any card). It is an asking tool (`asksByChoice`), so it asks at every approvals level, "Nunca perguntar" included; its card keeps nothing: no "Aprovar sempre", no kind for a routine's "Sempre nesta rotina", and no saved rule is ever read for it. The approval is the grant: the proxy lets a non-fast-forward update of that ref through when an approved `request_force_push` of this agent, connection, repository and branch was decided less than 15 minutes ago and no push has spent it yet. The proxy spends it before the push goes, under a lock on the approval (`claimForcePush`: a `git.force_push` audit entry naming it, written or the push is refused), so it covers one push and two at once never share it; a push that then fails to reach the host has spent it too, and the agent asks again. The `git.push` entry names the approvals it used in `forceApprovals`. Without one the refusal reads `not a fast-forward (ask with request_force_push, then push again)`. A fast-forward needs nobody, as ever.
 
 **What it does not cover, in both settings:** someone else's branch (`request_branch_push` stays fast-forward only), the default and protected branches, tags, `--mirror`, `--all`, `--prune`, deleting a branch, and a direct remote, which this setting doesn't govern: a force push to the agent's own branch there runs unasked, as it always did, and one to another branch asks as before (liftable by the agent's level or a saved rule). That remote isn't ours to judge, and asking there would need the computer to learn the setting (a protocol change). Covering the first would need the computer to learn the setting (a protocol change); the second half is the dangerous one.
 
-**Per workspace (2026-11-30).** The same switch can be turned off for one workspace in Settings › Aprovações
-("Force push: perguntar sempre", ADR 0173 addendum of 2026-11-30, `organization_settings.force_push_ask`): the
-instance's `FORCE_PUSH_ASK` stays the ceiling, so a workspace can only turn it off, never on while the instance
-refuses (409 `approval.force_push_locked`), and `request_force_push` and the proxy's grant read the workspace's value
-(`forcePushAsk` in `force-push.ts`). Nothing else changes: still the agent's own branches, still one approval for one
-push.
+**Per workspace (2026-11-30).** `FORCE_PUSH_ASK` only unlocks the feature; the workspace's own switch is the gate, in
+Settings › Aprovações ("Force push: perguntar sempre", ADR 0173 addendum of 2026-11-30,
+`organization_settings.force_push_ask`). Effective = the instance unlocks it AND the workspace turned it on
+(`forcePushAsk` in `force-push.ts`); a workspace that never touched it (null) is off, so unlocking the instance turns
+nothing on. An administrator turns it on and off at any time (409 `approval.force_push_locked` for turning it on while
+the instance doesn't unlock it; off is always allowed). With the variable off the app shows the switch off and disabled
+whatever is stored; the stored value stays and applies again when the variable comes back on. `request_force_push` and
+the proxy's grant read the workspace's value. Turning the switch off doesn't revoke an approval already given, and
+doesn't need to: the proxy reads the switch at the push, so an approved, unspent one is simply not read while it is
+off, keeps its 15 minutes, and counts again if the switch goes back on within them. Nothing else changes: still the
+agent's own branches, still one approval for one push.
 
 ## Addendum (2026-11-30): branches an agent created outside `agentes/<handle>/…` (`FORCE_PUSH_BRANCHES`)
 

@@ -4352,12 +4352,13 @@
     "ownAgents_other": "{{count}} agentes tienen su propia elección y no cambian.",
     "envFiles": {
       "label": "Archivos .env: preguntar siempre",
-      "help": "El archivo .env de un proyecto pregunta a una persona cada vez. Desactivado, valen las reglas originales: un comando que lo nombra se rechaza como una clave, y las herramientas de archivos no preguntan. Esta elección tiene prioridad sobre el valor predeterminado del servidor."
+      "help": "Activado, el archivo .env de un proyecto pregunta a una persona cada vez. Desactivado (predeterminado), valen las reglas originales: un comando que lo nombra se rechaza como una clave, pero las herramientas de archivos no preguntan, así que desactivado no protege los secretos.",
+      "locked": "Esto no se ofrece aquí, así que valen las reglas originales y no se puede activar. Una elección guardada antes vuelve a aplicarse si se ofrece."
     },
     "forcePush": {
       "label": "Force push: preguntar siempre",
-      "help": "Un agente puede pedir hacer un force push en su propia rama a través del proxy de git, y una persona aprueba cada push. «No preguntar nunca» y «Aprobar siempre» no lo omiten. Las demás ramas siguen rechazadas.",
-      "locked": "El force push está desactivado aquí para todos los espacios de trabajo, así que esta opción no se puede activar."
+      "help": "Un agente puede pedir hacer un force push en su propia rama a través del proxy de git, y una persona aprueba cada push. Desactivado, un push debe ser un fast-forward, y desactivarlo también detiene una aprobación aún no usada. «No preguntar nunca» y «Aprobar siempre» no lo omiten. Las demás ramas siguen rechazadas.",
+      "locked": "El force push está desactivado aquí, así que esta opción no se puede activar. Una elección guardada antes vuelve a aplicarse si se activa."
     }
   },
   "brakes": {
@@ -17569,7 +17570,8 @@
     },
     "approval": {
       "alwaysUnavailable": "Este pedido no se puede aprobar para siempre. Aprueba solo este.",
-      "forcePushLocked": "El force push está desactivado aquí."
+      "forcePushLocked": "El force push está desactivado aquí.",
+      "envFilesLocked": "Preguntar por los archivos .env no está disponible aquí."
     },
     "mail": {
       "accountNotFound": "Este buzón ya no está conectado. Conéctalo de nuevo en Conectores.",

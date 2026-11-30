@@ -4559,12 +4559,15 @@ export const ptBR = {
     /** Configurações → Aprovações, abaixo do nível do workspace: arquivos .env e force push, cada um um interruptor (adendo da ADR 0173). */
     envFiles: {
       label: "Arquivos .env: perguntar sempre",
-      help: "Um arquivo .env de um projeto pergunta a uma pessoa toda vez. Desligado, valem as regras originais: um comando que cita o arquivo é recusado como uma chave, e as ferramentas de arquivo não perguntam. Esta escolha vale mais que o padrão do servidor.",
+      help: "Ligado, um arquivo .env de um projeto pergunta a uma pessoa toda vez. Desligado (o padrão), valem as regras originais: um comando que cita o arquivo é recusado como uma chave, mas as ferramentas de arquivo não perguntam, então desligado não é uma proteção para segredos.",
+      locked:
+        "Isso não é oferecido aqui, então valem as regras originais e esta opção não pode ser ligada. Uma escolha salva antes volta a valer se for liberado.",
     },
     forcePush: {
       label: "Force push: perguntar sempre",
-      help: 'Um agente pode pedir para fazer force push na própria branch pelo proxy do git, e uma pessoa aprova cada push. "Nunca perguntar" e "Aprovar sempre" não dispensam. As outras branches continuam recusadas.',
-      locked: "O force push está desligado aqui para todos os workspaces, então esta opção não pode ser ligada.",
+      help: 'Um agente pode pedir para fazer force push na própria branch pelo proxy do git, e uma pessoa aprova cada push. Desligado, o push precisa ser um avanço simples (fast-forward), e desligar também impede o uso de uma aprovação ainda não usada. "Nunca perguntar" e "Aprovar sempre" não dispensam. As outras branches continuam recusadas.',
+      locked:
+        "O force push está desligado aqui, então esta opção não pode ser ligada. Uma escolha salva antes volta a valer se for ligado.",
     },
   },
   /** Configurações do agente: o que ele pode começar sem ninguém pedir diretamente, e quais agentes pode chamar (ADR 0131). */
@@ -17680,6 +17683,7 @@ export const ptBR = {
     approval: {
       alwaysUnavailable: "Este pedido não pode ser aprovado para sempre. Aprove só este.",
       forcePushLocked: "O force push está desligado aqui.",
+      envFilesLocked: "Perguntar sobre arquivos .env não está disponível aqui.",
     },
     mail: {
       accountNotFound: "Esta caixa de email não está mais conectada. Conecte de novo em Conectores.",

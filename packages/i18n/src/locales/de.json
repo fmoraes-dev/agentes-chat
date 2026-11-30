@@ -4205,12 +4205,13 @@
     "ownAgents_other": "{{count}} Agenten haben eine eigene Wahl und ändern sich nicht.",
     "envFiles": {
       "label": "Env-Dateien: immer fragen",
-      "help": "Die .env-Datei eines Projekts fragt jedes Mal eine Person. Aus, gelten die ursprünglichen Regeln: Ein Befehl, der sie nennt, wird wie ein Schlüssel abgelehnt, und die Dateitools fragen nicht. Diese Wahl geht vor dem Standard des Servers."
+      "help": "Ein: Die .env-Datei eines Projekts fragt jedes Mal eine Person. Aus (Standard): Es gelten die ursprünglichen Regeln. Ein Befehl, der sie nennt, wird wie ein Schlüssel abgelehnt, aber die Dateitools fragen nicht – „Aus“ schützt also keine Geheimnisse.",
+      "locked": "Das wird hier nicht angeboten, daher gelten die ursprünglichen Regeln und es lässt sich nicht einschalten. Eine früher gespeicherte Wahl gilt wieder, wenn es angeboten wird."
     },
     "forcePush": {
       "label": "Force-Push: immer fragen",
-      "help": "Ein Agent kann über den Git-Proxy darum bitten, auf seinem eigenen Branch einen Force-Push zu machen, und eine Person gibt jeden Push frei. „Nie fragen“ und „Immer freigeben“ überspringen das nicht. Andere Branches bleiben abgelehnt.",
-      "locked": "Force-Push ist hier für alle Workspaces ausgeschaltet, deshalb lässt sich das nicht einschalten."
+      "help": "Ein Agent kann über den Git-Proxy darum bitten, auf seinem eigenen Branch einen Force-Push zu machen, und eine Person gibt jeden Push frei. Aus muss ein Push ein Fast-Forward sein, und das Ausschalten stoppt auch eine noch nicht genutzte Freigabe. „Nie fragen“ und „Immer freigeben“ überspringen das nicht. Andere Branches bleiben abgelehnt.",
+      "locked": "Force-Push ist hier ausgeschaltet, deshalb lässt sich das nicht einschalten. Eine früher gespeicherte Wahl gilt wieder, wenn er eingeschaltet wird."
     }
   },
   "brakes": {
@@ -17069,7 +17070,8 @@
     },
     "approval": {
       "alwaysUnavailable": "Diese Anfrage kann nicht dauerhaft freigegeben werden. Gib nur diese eine frei.",
-      "forcePushLocked": "Force-Push ist hier ausgeschaltet."
+      "forcePushLocked": "Force-Push ist hier ausgeschaltet.",
+      "envFilesLocked": "Das Nachfragen bei .env-Dateien ist hier nicht verfügbar."
     },
     "mail": {
       "accountNotFound": "Dieses Postfach ist nicht mehr verbunden. Verbinde es unter Konnektoren erneut.",

@@ -4178,12 +4178,13 @@
     "ownAgents_other": "{{count}} ajanın kendi seçimi var ve değişmez.",
     "envFiles": {
       "label": "Env dosyaları: her zaman sor",
-      "help": "Bir projenin .env dosyası her seferinde bir kişiye sorar. Kapalıyken özgün kurallar geçerlidir: dosyayı anan bir komut anahtar gibi reddedilir, dosya araçları ise sormaz. Bu seçim sunucunun varsayılanından önce gelir."
+      "help": "Açıkken bir projenin .env dosyası her seferinde bir kişiye sorar. Kapalıyken (varsayılan) özgün kurallar geçerlidir: dosyayı anan bir komut anahtar gibi reddedilir, ancak dosya araçları sormaz, yani kapalı olması sırları korumaz.",
+      "locked": "Bu burada sunulmuyor, bu yüzden özgün kurallar geçerli ve açılamaz. Daha önce kaydedilmiş bir seçim, sunulursa yeniden geçerli olur."
     },
     "forcePush": {
       "label": "Force push: her zaman sor",
-      "help": "Bir ajan, git proxy üzerinden kendi dalına force push yapmayı isteyebilir ve her push'u bir kişi onaylar. “Hiç sorma” ve “Her zaman onayla” bunu atlamaz. Diğer dallar reddedilmeye devam eder.",
-      "locked": "Force push burada tüm çalışma alanları için kapalı, bu yüzden bu seçenek açılamaz."
+      "help": "Bir ajan, git proxy üzerinden kendi dalına force push yapmayı isteyebilir ve her push'u bir kişi onaylar. Kapalıyken push bir fast-forward olmalıdır, kapatmak ayrıca henüz kullanılmamış bir onayı da durdurur. “Hiç sorma” ve “Her zaman onayla” bunu atlamaz. Diğer dallar reddedilmeye devam eder.",
+      "locked": "Force push burada kapalı, bu yüzden bu seçenek açılamaz. Daha önce kaydedilmiş bir seçim, açılırsa yeniden geçerli olur."
     }
   },
   "brakes": {
@@ -16989,7 +16990,8 @@
     },
     "approval": {
       "alwaysUnavailable": "Bu istek kalıcı olarak onaylanamaz. Yalnızca bunu onaylayın.",
-      "forcePushLocked": "Force push burada kapalı."
+      "forcePushLocked": "Force push burada kapalı.",
+      "envFilesLocked": ".env dosyaları için sorma özelliği burada kullanılamıyor."
     },
     "mail": {
       "accountNotFound": "Bu posta kutusu artık bağlı değil. Bağlayıcılar bölümünden yeniden bağlayın.",
