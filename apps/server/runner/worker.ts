@@ -21,7 +21,7 @@ import { BrainManager, readyRoom, turnContext } from "./brain";
 import { CodexAppServers } from "./brain-codex-app";
 import { BrowserManager, type BrowserManagerOptions, launchChrome } from "./browser";
 import type { BrowserPorts } from "./browser-ports";
-import { pinHub } from "./command-gate";
+import { originOf, pinHub } from "./command-gate";
 import { type Dial, RunnerConnection, type SocketHandlers } from "./connection";
 import { DEFAULT_LIMITS, machineOs, prepareWorkspace } from "./daemon";
 import { type DelegatedBridge, DelegatedTools, delegatedTask, parseBridge, type ToolNotice } from "./delegated-tools";
@@ -110,8 +110,8 @@ function parseWorkerState(f: Record<string, unknown>): WorkerState | null {
   const accounts = Array.isArray(f.accounts) ? { accounts: f.accounts.filter(isAccountId) } : {};
   const host = typeof f.commitHost === "string" && /^[a-z0-9.-]{1,253}$/i.test(f.commitHost) ? f.commitHost : null;
   const commitHost = host ? { commitHost: host } : {};
-  const hubOrigin =
-    typeof f.hubOrigin === "string" && URL.canParse(f.hubOrigin) ? { hubOrigin: new URL(f.hubOrigin).origin } : {};
+  const hub = typeof f.hubOrigin === "string" ? originOf(f.hubOrigin) : null;
+  const hubOrigin = hub ? { hubOrigin: hub } : {};
   const locale = typeof f.locale === "string" && f.locale.length <= 32 ? { locale: f.locale } : {};
   const proxy = f.egressProxy as { port?: unknown; direct?: unknown; only?: unknown } | null | undefined;
   const egressProxy =
@@ -248,6 +248,8 @@ export class WorkerLink {
       case "worker.state": {
         const state = parseWorkerState(f);
         if (state) this.onState(state);
+        // A state this worker can't read says nothing about the server: no force push waits on an earlier pin.
+        else pinHub(null);
         return;
       }
       case "desktop.taken":
