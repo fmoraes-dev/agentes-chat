@@ -633,10 +633,15 @@ const FILE_WRITE_TOOL_PATHS: Record<string, readonly string[]> = {
  * A call that reads a secret (keys, tokens, the runner's own home; env files are `envFileCall`'s),
  * with any tool that reads: Read, Glob, Grep (by path, glob or pattern) and
  * shell commands (any word naming one, or a file read with `<`). Refused at
- * once on every path (ADR 0053 §3); a person never sees it as a card.
+ * once on every path (ADR 0053 §3); a person never sees it as a card. `withEnv`: the env files too, which is how
+ * the server reads a call where env files are refused (`ENV_FILES_ASK` off, ADR 0173 addendum) as upstream did.
  */
-export const secretRead = (toolName: string, input: Record<string, unknown> | null | undefined, scope?: CommandScope) =>
-  callNames("secret", toolName, input, scope);
+export const secretRead = (
+  toolName: string,
+  input: Record<string, unknown> | null | undefined,
+  scope?: CommandScope,
+  withEnv = false,
+) => callNames(withEnv ? "secretAndEnv" : "secret", toolName, input, scope);
 
 /**
  * A call that names an env file with values in it (`.env`, `.env.local`, not `.env.example`), read the way
@@ -651,12 +656,13 @@ export const envFileCall = (
 
 /** Whether a read tool's path or a command's word names what `which` stands for (see `secretRead`, `envFileCall`). */
 function callNames(
-  which: "secret" | "env",
+  which: "secret" | "env" | "secretAndEnv",
   toolName: string,
   input: Record<string, unknown> | null | undefined,
   scope?: CommandScope,
 ): boolean {
-  const names = (p: string) => (which === "env" ? namesEnv(p, scope) : namesSecret(p, scope, HARD_SECRET_PATH));
+  const names = (p: string) =>
+    which === "env" ? namesEnv(p, scope) : namesSecret(p, scope, which === "secret" ? HARD_SECRET_PATH : SECRET_PATH);
   const i = input ?? {};
   const own = Object.hasOwn(FILE_READ_TOOLS, toolName) ? FILE_READ_TOOLS[toolName] : undefined;
   const edited = Object.hasOwn(FILE_WRITE_TOOL_PATHS, toolName) ? FILE_WRITE_TOOL_PATHS[toolName] : undefined;
@@ -666,7 +672,7 @@ function callNames(
   if (call === null) return false;
   // PowerShell's text as `badActorReason` reads it: its backslash separates a path (`.\.env`), it escapes nothing.
   const command = call.powershell ? windowsText("powershell", call.command) : call.command;
-  if (which === "secret" && SECRET_VARIABLE.test(command)) return true;
+  if (which !== "env" && SECRET_VARIABLE.test(command)) return true;
   const cmds = simpleCommands(command);
   if (cmds) {
     return cmds.some(
@@ -1126,18 +1132,22 @@ const READ_TOOLS = new Set(["Read", "Glob", "Grep", "LS"]);
 /**
  * A call that only reads (or, in a `work` turn, fetches into the mission
  * folder): allowed at once, no card. Every part of a pipeline or list must be
- * read-only, so `curl … | sh` or `ls | xargs rm` never pass. Never a secret.
+ * read-only, so `curl … | sh` or `ls | xargs rm` never pass. Never a secret, and never an env file (it asks a person,
+ * `envFileCall`), except with `envPlain`: the server's reading where env files are refused (`ENV_FILES_ASK` off, ADR
+ * 0173 addendum), which has already refused every read of one and reads a redirect into one as upstream did.
  */
 export function readOnlyCall(
   toolName: string,
   input: Record<string, unknown> | null | undefined,
   scope: CommandScope,
   profile: CommandProfile = "work",
+  envPlain = false,
 ) {
   const i = input ?? {};
-  if (READ_TOOLS.has(toolName)) return !secretRead(toolName, i, scope) && !envFileCall(toolName, i, scope);
+  const env = !envPlain && envFileCall(toolName, i, scope);
+  if (READ_TOOLS.has(toolName)) return !secretRead(toolName, i, scope) && !env;
   if (toolName !== "Bash") return false;
-  if (envFileCall("Bash", i, scope)) return false;
+  if (env) return false;
   const command = typeof i.command === "string" ? i.command : "";
   if (!command.trim() || command.length > 2000) return false;
   const cmds = simpleCommands(command);
@@ -2232,6 +2242,10 @@ export function localVerdict(
   const outbound = outboundCallProblem(toolName, input);
   if (outbound) return { behavior: "deny", message: outbound.message, code: outbound.code };
   if (secretRead(toolName, input, scope)) return { behavior: "deny", message: secretRefusal(input), code: "secret" };
+  // A plan turn has no card to ask with: an env file is refused there as a secret, in both settings.
+  if (profile === "plan" && envFileCall(toolName, input, scope)) {
+    return { behavior: "deny", message: secretRefusal(input), code: "secret" };
+  }
   if (scope && readOnlyCall(toolName, input, scope, profile)) return { behavior: "allow" };
   if (profile === "plan") return { behavior: "deny", message: PLAN_MESSAGE, code: "policy" };
   return null;

@@ -1268,6 +1268,12 @@ export const envVars = {
     example: "<output of openssl rand -base64 48>",
     secret: true,
   },
+  ENV_FILES_ASK: {
+    schema: z.stringbool().default(false),
+    description:
+      "What an agent gets when a call names a project's env file (`.env`, `.env.local`; never `.env.example` and the like). `false` (default): the file is refused outright, like a key or a token. `true`: a person is asked each time, with no \"Aprovar sempre\" and no approvals level that lifts it (ADR 0173 addendum). Keys, tokens and account folders are refused either way. The server holds the setting alone: the computers' runners send every such call to it, so a runner needs nothing set.",
+    section: "Sandbox",
+  },
   DESKTOP_RELEASES_TOKEN: {
     schema: z.string().optional(),
     description:

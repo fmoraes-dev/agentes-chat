@@ -13,6 +13,7 @@ import {
   insertMessage,
   type RoutineBrief,
   type RunAuthority,
+  setEnvFilesAsk,
   setWorkspaceApprovalsLevel,
   type ToolContext,
   type ToolDefinition,
@@ -29,6 +30,7 @@ import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
 afterEach(async () => {
+  setEnvFilesAsk(false);
   const current = f;
   f = undefined as unknown as Fixture;
   await current?.close();
@@ -688,6 +690,7 @@ describe("always", () => {
   });
 
   test("an env file is never allowed here, whatever the level: the agent is sent to the tools whose call asks", () => {
+    setEnvFilesAsk(true);
     const scope = { cwd: "/work", folders: ["/work"], home: "/home/ada" };
     const prompt = (tool_name: string, input: Record<string, unknown>, asksFirst: boolean) =>
       JSON.parse(runPermissionPrompt({ tool_name, input, scope }, { canRun: true, asksFirst })) as {
@@ -720,6 +723,35 @@ describe("always", () => {
     expect(prompt("Write", { file_path: "/work/.env.example", content: "A=" }, false).behavior).toBe("allow");
     expect(prompt("Bash", { command: "cat .env ~/.ssh/id_rsa" }, false)).toMatchObject({ code: "secret" });
     expect(prompt("Read", { file_path: "/home/ada/.aws/credentials" }, false)).toMatchObject({ code: "secret" });
+  });
+
+  test("ENV_FILES_ASK off: an env file is refused as upstream refused it, at every level", () => {
+    const scope = { cwd: "/work", folders: ["/work"], home: "/home/ada" };
+    const prompt = (tool_name: string, input: Record<string, unknown>, asksFirst: boolean) =>
+      JSON.parse(runPermissionPrompt({ tool_name, input, scope }, { canRun: true, asksFirst })) as {
+        behavior: string;
+        code?: string;
+      };
+    for (const asksFirst of [false, true]) {
+      for (const [tool, input] of [
+        ["Bash", { command: "cat .env" }],
+        ["Bash", { command: "source api/.env.local && npm start" }],
+        ["Read", { file_path: "/work/.env.production" }],
+        ["Edit", { file_path: "/work/.env", old_string: "A=1", new_string: "A=2" }],
+        ["Write", { file_path: "/work/.env", content: "A=1" }],
+      ] as const) {
+        expect([tool, input, prompt(tool, input, asksFirst)]).toEqual([
+          tool,
+          input,
+          { behavior: "deny", message: expect.any(String), code: "secret" },
+        ]);
+      }
+      // What upstream let through stays through: a redirect writes the file, a name with no values is a plain file.
+      expect(prompt("Bash", { command: "echo A=1 > .env" }, asksFirst).behavior).toBe("allow");
+      expect(prompt("Bash", { command: "printf x >> .env.local" }, asksFirst).behavior).toBe("allow");
+      expect(prompt("Bash", { command: "cat .env.example" }, asksFirst).behavior).toBe("allow");
+      expect(prompt("Bash", { command: "cat .env ~/.ssh/id_rsa" }, asksFirst)).toMatchObject({ code: "secret" });
+    }
   });
 
   test("the computer's own shell sends what isn't a read to run_code, whose call asks", () => {

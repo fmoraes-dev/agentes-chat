@@ -457,6 +457,39 @@ describe("secrets are refused to every read tool", () => {
     expect(secretRead("Read", { file_path: "/w/dev/repos/acme/app/.env.production" }, scope)).toBe(false);
   });
 
+  test("a plan turn refuses an env file as a secret: it has no card to ask with", () => {
+    for (const input of [{ file_path: ".env.local" }, { file_path: "/w/dev/repos/acme/app/.env.production" }]) {
+      expect(localVerdict("Read", input, scope, "plan")).toMatchObject({ behavior: "deny", code: "secret" });
+    }
+    expect(localVerdict("Bash", { command: "cat .env" }, scope, "plan")).toMatchObject({ code: "secret" });
+    expect(localVerdict("Read", { file_path: ".env.local" }, scope, "work")).toBeNull();
+    expect(localVerdict("Read", { file_path: ".env.example" }, scope, "plan")).toEqual({ behavior: "allow" });
+  });
+
+  test("readOnlyCall with envPlain reads a redirect into an env file as upstream did", () => {
+    const redirect = { command: "echo A=1 > .env" };
+    expect(readOnlyCall("Bash", redirect, scope)).toBe(false);
+    expect(readOnlyCall("Bash", redirect, scope, "work", true)).toBe(true);
+  });
+
+  test("with the env files named too, secretRead refuses them as upstream did (ENV_FILES_ASK off)", () => {
+    for (const [tool, input] of [
+      ["Read", { file_path: ".env.local" }],
+      ["Read", { file_path: "/w/dev/repos/acme/app/.env.production" }],
+      ["Grep", { pattern: "KEY", glob: "**/.env" }],
+      ["Bash", { command: "head < .env" }],
+      ["Bash", { command: "cat api/.env && ls" }],
+      ["Bash", { command: "cat ../.env" }],
+    ] as const) {
+      expect([tool, input, secretRead(tool, input, scope, true)]).toEqual([tool, input, true]);
+      expect([tool, input, secretRead(tool, input, scope)]).toEqual([tool, input, false]);
+    }
+    // Names with no values, and calls upstream's read check never covered, are the same with or without it.
+    expect(secretRead("Read", { file_path: ".env.example" }, scope, true)).toBe(false);
+    expect(secretRead("Edit", { file_path: ".env" }, scope, true)).toBe(false);
+    expect(secretRead("Bash", { command: "cat ~/.ssh/id_rsa" }, scope, true)).toBe(true);
+  });
+
   test("an env file is asked about, never refused and never a plain read (ADR 0173 addendum)", () => {
     const asks = (tool: string, input: Record<string, unknown>) => ({
       secret: secretRead(tool, input, scope),
