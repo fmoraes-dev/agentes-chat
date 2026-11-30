@@ -8,11 +8,13 @@ import { and, type Database, eq, isNull, schema } from "@agenteschat/db";
 import { recordAudit } from "../audit";
 import { connectorScope } from "../connectors/catalog";
 import { type ConnectorDeps, GITHUB_APP_AUTH } from "../connectors/connections";
+import { forcePushAsk } from "../force-push";
 import { toolMachineId } from "../right-hand-seats";
 import { standingRefusal } from "../standing";
 import { CONNECTOR_ALL, freshGrantedKeys, grantKey, isAllowed, toolAccess } from "../tools/scopes";
 import {
   branchBlock,
+  forcePushGrants,
   githubToken,
   hostConnectionToken,
   type PushGrant,
@@ -448,17 +450,28 @@ async function proxyGit(
   const told = new Set<string>();
   /** Someone else's branches by ref: pushed with a grant, or named once to the agent. */
   const others = new Map<string, string>();
+  /** The agent's own branches by ref: the only ones a person's approval lets it force-push. */
+  const own = new Map<string, string>();
   for (const cmd of request.commands) {
     const verdict = refRule(cmd, agent.handle, agent.previousHandles, host.id);
     if ("refused" in verdict) {
       reasons.set(cmd.ref, verdict.refused);
       told.add(verdict.kind === "delete" && host.deleteBranch ? onHost(DELETE_BRANCHES_POINTER) : verdict.refused);
     } else if ("grant" in verdict) others.set(cmd.ref, verdict.grant);
+    else own.set(cmd.ref, cmd.ref.slice("refs/heads/".length));
   }
   const pushTool = gitToolName(host.id, "request_branch_push");
   const granting = { orgId: claims.orgId, agentId: claims.agentId, connectionId: connection.id, host: host.id };
   // A denied request_branch_push grants nothing: no rule or approval is read (ADR 0015).
   const mayAsk = isAllowed(toolAccess(keys, { name: pushTool, scope: scopes.write, connectionId: connection.id }));
+  const forced: string[] = [];
+  const mayForce = isAllowed(
+    toolAccess(keys, {
+      name: gitToolName(host.id, "request_force_push"),
+      scope: scopes.write,
+      connectionId: connection.id,
+    }),
+  );
   const grants =
     others.size > 0 && mayAsk
       ? await pushGrants(
@@ -531,9 +544,19 @@ async function proxyGit(
         ok = host.descends ? await host.descends(at, bearer, parsed.path, cmd.oldOid, oid).catch(() => false) : false;
       }
       if (!ok) {
-        const why = "not a fast-forward (force pushes are not allowed)";
-        reasons.set(cmd.ref, why);
-        told.add(why);
+        // With `FORCE_PUSH_ASK` an approved `request_force_push` of this branch, not yet spent, lets it through.
+        const branch = own.get(cmd.ref);
+        const key = forcePushAsk() && branch ? pushGrantKey(repoName, branch) : null;
+        const approval = key && mayForce ? (await forcePushGrants(deps.db, granting, [key], now)).get(key) : undefined;
+        if (approval) forced.push(approval);
+        else {
+          const why =
+            key !== null && mayForce
+              ? `not a fast-forward (ask with ${gitToolName(host.id, "request_force_push")}, then push again)`
+              : "not a fast-forward (force pushes are not allowed)";
+          reasons.set(cmd.ref, why);
+          told.add(why);
+        }
       }
     }
   }
@@ -575,6 +598,7 @@ async function proxyGit(
         refs: request.commands.map((c) => ({ ref: c.ref, from: c.oldOid, to: c.newOid })),
         commits,
         ...(granted.size > 0 ? { grants: Object.fromEntries([...granted].map(([ref, g]) => [ref, g.grant])) } : {}),
+        ...(forced.length > 0 ? { forceApprovals: forced } : {}),
       },
     }).catch(() => undefined);
   }

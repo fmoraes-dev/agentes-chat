@@ -1271,6 +1271,12 @@ export const envVars = {
       "What an agent gets when a call names a project's env file (`.env`, `.env.local`; never `.env.example` and the like). `false` (default): the file is refused outright, like a key or a token. `true`: a person is asked each time, with no \"Aprovar sempre\" and no approvals level that lifts it (ADR 0173 addendum). Keys, tokens and account folders are refused either way. The server holds the setting alone: the computers' runners send every such call to it, so a runner needs nothing set.",
     section: "Sandbox",
   },
+  FORCE_PUSH_ASK: {
+    schema: z.stringbool().default(false),
+    description:
+      'Whether an agent may force-push its own branch (`agentes/<handle>/…`) through the git proxy. `false` (default): never, a push must be a fast-forward. `true`: the agent asks with `request_force_push` and a person approves each push, with no "Aprovar sempre" and no approvals level that lifts it; the approval covers one push of that branch for 15 minutes. Someone else\'s branch, the default and protected branches, `--mirror`, `--all`, `--prune` and deleting a branch stay refused either way. The server holds the setting alone: a runner needs nothing set.',
+    section: "Connectors",
+  },
   DESKTOP_RELEASES_TOKEN: {
     schema: z.string().optional(),
     description:

@@ -174,6 +174,7 @@ export {
   type WebFace,
 } from "./fonts/library";
 export { FONT_MAX_BYTES, FontError, fontMediaType, readFont, sniffFont } from "./fonts/sfnt";
+export * from "./force-push";
 export { percentile } from "./format";
 export * from "./gateway";
 export * from "./gif-key";

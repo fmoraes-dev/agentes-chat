@@ -40,6 +40,7 @@ import {
   setAgentHold,
   setAgentRepositories,
   setAgentScopes,
+  setForcePushAsk,
   setOrgStanding,
   type ToolContext,
   verifyGitToken,
@@ -1146,5 +1147,133 @@ describe("the git proxy and the GitHub App (ADR 0156)", () => {
     expect(refused.status).toBe(403);
     expect(await refused.text()).toContain("isn't installed on other/thing");
     expect((await w.call("acme/app.git/info/refs", { query: "?service=git-upload-pack" })).status).toBe(200);
+  });
+});
+
+// ── A force push of the agent's own branch: FORCE_PUSH_ASK ──────────────────────────────────────────────────
+
+describe("force push of an own branch (FORCE_PUSH_ASK)", () => {
+  afterEach(() => setForcePushAsk(false));
+  const OWN = "refs/heads/agentes/dev/fix";
+
+  /** A world with the branch at `c` (base a, b, c), and a push of it that rewrites history unless told otherwise. */
+  async function rigged(on: boolean, ref = OWN) {
+    setForcePushAsk(on);
+    const w = await world(undefined, fakeGitHub({ branches: { "ana/fix": {} } }));
+    const t = await toolsOf(w);
+    const a = commitObject([], "base");
+    const b = commitObject([a.oid], "fix");
+    const rewritten = commitObject([a.oid], "rewritten");
+    const force = async (target = ref) =>
+      (
+        await w.call("acme/app.git/git-receive-pack", {
+          method: "POST",
+          body: pushBody([{ old: b.oid, new: rewritten.oid, ref: target }], packOf([rewritten])),
+        })
+      ).text();
+    const fastForward = async () => {
+      const c = commitObject([b.oid], "more");
+      return (
+        await w.call("acme/app.git/git-receive-pack", {
+          method: "POST",
+          body: pushBody([{ old: b.oid, new: c.oid, ref }], packOf([c])),
+        })
+      ).text();
+    };
+    const level = (approvalsLevel: "always" | "never" | "risky") =>
+      f.db.update(schema.agents).set({ approvalsLevel }).where(eq(schema.agents.id, f.agent.id));
+    return { w, t, force, fastForward, level };
+  }
+  const ask = (t: Awaited<ReturnType<typeof toolsOf>>, branch = "agentes/dev/fix") =>
+    t.invoke("request_force_push", { repo: "acme/app", branch, why: WHY });
+  const decidedAgo = (id: string, minutes: number) =>
+    f.db
+      .update(schema.approvals)
+      .set({ decidedAt: new Date(Date.now() - minutes * 60_000) })
+      .where(eq(schema.approvals.id, id));
+
+  test("off (default): upstream's refusal, no tool to ask with, and a fast-forward goes as ever", async () => {
+    const { w, t, force, fastForward } = await rigged(false);
+    const refused = await force();
+    expect(refused).toContain("not a fast-forward (force pushes are not allowed)");
+    expect(refused).not.toContain("request_force_push");
+    expect(answered(await ask(t)).isError).toBe(true);
+    expect(await fastForward()).toContain("unpack ok");
+    expect(receivePacks(w)).toBe(1);
+  });
+
+  test("on: refused until a person approves, then one push goes, and the next is refused again", async () => {
+    const { w, t, force, fastForward } = await rigged(true);
+    expect(await force()).toContain("not a fast-forward (ask with request_force_push, then push again)");
+    // A fast-forward needs nobody, as before.
+    expect(await fastForward()).toContain("unpack ok");
+    const request = asked(await ask(t));
+    expect(request).toMatchObject({
+      title: "Forçar o envio de agentes/dev/fix em acme/app (uma vez)",
+      scope: "github:git.write",
+      approveAlways: null,
+    });
+    // Asking alone lets nothing through.
+    expect(await force()).toContain("not a fast-forward");
+    await t.decide(request.id);
+    expect((await t.runApproved(request.id)).content).toContain("Approved: force-push agentes/dev/fix");
+    expect(await force()).toContain("unpack ok");
+    const pushed = (await audits("git.push")).find((a) => a.details.forceApprovals);
+    expect(pushed?.details.forceApprovals).toEqual([request.id]);
+    // Spent: the same approval doesn't cover a second push.
+    expect(await force()).toContain("not a fast-forward (ask with request_force_push");
+    expect(receivePacks(w)).toBe(2);
+  });
+
+  test("on: no level, saved rule or wrong target lets it through; the approval expires", async () => {
+    const { w, t, force, level } = await rigged(true);
+    // Never ask: it still asks, with no Aprovar sempre.
+    await level("never");
+    const never = asked(await ask(t));
+    expect(never.approveAlways).toBeNull();
+    // A saved rule for the whole tool (what Aprovar sempre would keep) is never read: it still asks, and grants nothing.
+    await level("risky");
+    await f.db.insert(schema.approvalRules).values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      connectionId: w.connection.id,
+      tool: "request_force_push",
+      action: "",
+    });
+    asked(await ask(t));
+    expect(await force()).toContain("not a fast-forward");
+    // A routine's card offers no "Sempre nesta rotina" either, which is what would cover its next run.
+    const routine = await toolsOf(w, {
+      routineId: crypto.randomUUID(),
+      routineRunId: crypto.randomUUID(),
+      name: "Rebase",
+      creatorUserId: f.owner.id,
+      deliverTo: { channelId: f.general.id, threadId: null },
+      access: "act",
+      report: "when_new",
+      trigger: "schedule",
+      dueAt: new Date().toISOString(),
+    });
+    expect(asked(await ask(routine)).approveAlways).toBeNull();
+    // An approval of another branch doesn't open this one.
+    await t.decide(never.id);
+    expect(await force("refs/heads/agentes/dev/other")).toContain("not a fast-forward");
+    // An approval older than 15 minutes is no grant.
+    await decidedAgo(never.id, 16);
+    expect(await force()).toContain("not a fast-forward");
+    await decidedAgo(never.id, 14);
+    expect(await force()).toContain("unpack ok");
+  });
+
+  test("on: only the agent's own branches, never someone else's, a tag or the default branch", async () => {
+    const { t, force } = await rigged(true);
+    for (const branch of ["ana/fix", "main", "refs/heads/agentes/dev/x", "agentes/other/x"]) {
+      const out = answered(await ask(t, branch));
+      expect(out.isError).toBe(true);
+    }
+    // A branch granted for fast-forwards (request_branch_push) is still no force target.
+    const others = asked(await t.invoke("request_branch_push", { repo: "acme/app", branch: "ana/fix", why: WHY }));
+    await t.decide(others.id);
+    expect(await force("refs/heads/ana/fix")).toContain("not a fast-forward (force pushes are not allowed)");
   });
 });
