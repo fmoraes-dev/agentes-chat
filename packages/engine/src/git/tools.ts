@@ -5,6 +5,7 @@ import { connectorScope } from "../connectors/catalog";
 import { activeConnections, type ConnectorConnection, type ConnectorDeps } from "../connectors/connections";
 import { ago } from "../context";
 import { publishChannelEvent } from "../events";
+import { forcePushAsk } from "../force-push";
 import { computerPreparing } from "../machine-provisioning";
 import { missionOfRun } from "../mission-context";
 import { isRightHand } from "../right-hand";
@@ -375,6 +376,25 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
         }
         return { ok: true };
       };
+      const forceCheck = async (input: Record<string, unknown>, c: ToolContext): Promise<CallCheck> => {
+        if (!repoOf(input.repo)) return { ok: false, message: badRepo };
+        const branch = str(input.branch);
+        if (!validBranch(branch)) {
+          return {
+            ok: false,
+            message: `${branch} isn't a branch name. Name the branch only (agentes/<your handle>/fix), never refs/… or a tag.`,
+          };
+        }
+        const self = await getAgentCached(c.db, c.orgId, c.agentId);
+        const handle = self?.handle ?? "";
+        if (![handle, ...(self?.previousHandles ?? [])].some((h) => branch.startsWith(`agentes/${h}/`))) {
+          return {
+            ok: false,
+            message: `${branch} isn't your own branch (yours: agentes/${handle}/…). A force push is only for your own branches; for someone else's, ask with ${named("request_branch_push")} (fast-forward only).`,
+          };
+        }
+        return { ok: true };
+      };
       const all: ToolDefinition[] = [
         {
           name: named("git_clone"),
@@ -615,12 +635,37 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
             content: `Approved: push to ${str(input.branch)} in ${str(input.repo)} again now with git (fast-forward only, no force push).`,
           }),
         },
+        {
+          name: named("request_force_push"),
+          description: `Ask a person to let you force-push one of your own branches (agentes/<your handle>/…), for example after a rebase. Every push needs its own approval, which covers one push of that branch for 15 minutes: once they approve, push again with git (--force-with-lease). Never someone else's branch, the default one or a protected one.`,
+          scope: scopeOf("request_force_push"),
+          connectionId: connection.id,
+          connector: { key: host.id, via: "native", tool: named("request_force_push") },
+          connectorLabel: connection.label,
+          sensitive: true,
+          // An asking tool (`asksByChoice`): asks at every level, and its card keeps nothing ("Aprovar sempre", a routine's).
+          inputSchema: {
+            type: "object",
+            properties: { repo: repoInput, branch: branchInput },
+            required: ["repo", "branch"],
+            additionalProperties: false,
+          },
+          describe: (input) => ({
+            title: `Forçar o envio de ${str(input.branch)} em ${str(input.repo)} (uma vez)`,
+          }),
+          checkCall: forceCheck,
+          // The approval is the grant: the proxy reads it on the next push and spends it.
+          execute: async (input) => ({
+            content: `Approved: force-push ${str(input.branch)} in ${str(input.repo)} again now with git, once.`,
+          }),
+        },
       ];
-      // A host with no call for something offers no such tool.
+      // A host with no call for something offers no such tool; a force push only where the instance allows asking.
       return all.filter(
         (tool) =>
           (tool.name !== named("open_pull_request") || host.openPullRequest) &&
-          (tool.name !== named("delete_branches") || host.deleteBranch),
+          (tool.name !== named("delete_branches") || host.deleteBranch) &&
+          (tool.name !== named("request_force_push") || forcePushAsk()),
       );
     }
   }

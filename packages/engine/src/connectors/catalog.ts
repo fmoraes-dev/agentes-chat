@@ -148,6 +148,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       open_pull_request: { scope: "pr.write", ours: true },
       delete_branches: { scope: "git.write", ours: true },
       request_branch_push: { scope: "git.write", ours: true },
+      request_force_push: { scope: "git.write", ours: true },
       get_file_contents: { scope: "repo.read" },
       search_code: { scope: "repo.read" },
       search_commits: { scope: "repo.read" },
@@ -474,6 +475,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       gitlab_open_pull_request: { scope: "pr.write", ours: true },
       gitlab_delete_branches: { scope: "git.write", ours: true },
       gitlab_request_branch_push: { scope: "git.write", ours: true },
+      gitlab_request_force_push: { scope: "git.write", ours: true },
     },
   },
   bitbucket: {
@@ -509,6 +511,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
       bitbucket_open_pull_request: { scope: "pr.write", ours: true },
       bitbucket_delete_branches: { scope: "git.write", ours: true },
       bitbucket_request_branch_push: { scope: "git.write", ours: true },
+      bitbucket_request_force_push: { scope: "git.write", ours: true },
     },
   },
   git: {
@@ -534,6 +537,7 @@ export const CONNECTOR_CATALOG: Record<string, ConnectorDefinition> = {
     tools: {
       gitserver_git_clone: { scope: "git.read", ours: true },
       gitserver_request_branch_push: { scope: "git.write", ours: true },
+      gitserver_request_force_push: { scope: "git.write", ours: true },
     },
   },
   telegram: {

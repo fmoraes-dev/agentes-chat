@@ -1,4 +1,4 @@
-import { and, type Database, desc, type Executor, eq, gt, gte, inArray, ne, schema } from "@agenteschat/db";
+import { and, type Database, desc, type Executor, eq, gt, gte, inArray, ne, schema, sql } from "@agenteschat/db";
 import { RULE_REMOVED_AUDIT } from "../approval-rules";
 import { connectorScope } from "../connectors/catalog";
 import {
@@ -154,6 +154,60 @@ export async function pushGrants(
   for (const hit of hits) {
     const removed = removedAt.get(hit.key);
     if (!grants.has(hit.key) && (!removed || hit.decidedAt > removed)) grants.set(hit.key, { approvalId: hit.id });
+  }
+  return grants;
+}
+
+/** How long a person's approval of `request_force_push` lets the agent force-push that branch, from the decision. */
+export const FORCE_PUSH_MS = 15 * 60_000;
+
+/**
+ * What lets an agent force-push its own branch through the proxy, by grant key (ADR 0024 addendum): a person's
+ * approval of `request_force_push` decided in the last 15 minutes and not yet spent by a push (`forceApprovals` on
+ * the `git.push` audit entry). Only approvals count, never a saved rule: the card offers none. Maps the key to the
+ * approval; a key nothing grants is left out.
+ * shortcut: spent when the push succeeds, so two pushes in the same instant could share one approval; upgrade
+ * with a row lock if that ever matters.
+ */
+export async function forcePushGrants(
+  db: Executor,
+  at: { orgId: string; agentId: string; connectionId: string; host?: GitHostId },
+  keys: readonly string[],
+  now: Date,
+): Promise<Map<string, string>> {
+  const grants = new Map<string, string>();
+  if (keys.length === 0) return grants;
+  const wanted = new Set(keys);
+  const recent = await db
+    .select({ id: approvals.id, params: approvals.params, decidedAt: approvals.decidedAt })
+    .from(approvals)
+    .where(
+      and(
+        eq(approvals.orgId, at.orgId),
+        eq(approvals.agentId, at.agentId),
+        eq(approvals.connectionId, at.connectionId),
+        eq(approvals.tool, gitToolName(at.host ?? "github", "request_force_push")),
+        eq(approvals.scope, connectorScope(at.host ?? "github", "git.write")),
+        eq(approvals.status, "approved"),
+        gt(approvals.decidedAt, new Date(now.getTime() - FORCE_PUSH_MS)),
+      ),
+    )
+    .orderBy(desc(approvals.decidedAt));
+  for (const a of recent) {
+    const key = pushGrantKeyOf(a.params);
+    if (!key || !wanted.has(key) || grants.has(key)) continue;
+    const spent = await db
+      .select({ id: auditLog.id })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.orgId, at.orgId),
+          eq(auditLog.action, "git.push"),
+          sql`${auditLog.details} @> ${JSON.stringify({ forceApprovals: [a.id] })}::jsonb`,
+        ),
+      )
+      .limit(1);
+    if (spent.length === 0) grants.set(key, a.id);
   }
   return grants;
 }
