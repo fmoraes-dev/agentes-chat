@@ -256,3 +256,34 @@ agent now proposes the change where it was asked, as a card a person confirms. W
 The other settings people ask for in words already had a way: who may use a computer (`set_permission_holders`, the
 computers row), an agent's model and AI account (`propose_settings_change`), a routine on or off (`update_routine`
 `active`), their own notifications (`set_notifications`).
+
+## Addendum 2026-11-30: an env file asks every time
+
+An agent was refused any call that named a project's `.env` (a read, an edit, a shell word), with the same answer as a
+key or a token, and no person was ever asked. A project's env file is the project's own file, and the work often needs
+it, so it now asks instead of being refused. Keys, tokens, account folders and the runner's home stay refused
+(ADR 0053 §3); only the env files left that list (`envFileCall`, `isEnvFile` in `command-policy.ts`).
+
+1. **Always, with nothing to lift it.** A call that names an env file with values in it (`.env`, `.env.local`,
+   `.env.production`…; never `.env.example`, `.sample`, `.template`, `.dist`, `.defaults`) asks a person each time, at
+   every approvals level, `never` included. No "Aprovar sempre" is offered or read (no kind, no mission rule, no
+   rule kept for a whole tool), no mission setting (`never`, `low_risk_auto`) and no judge allows it, and a routine's
+   allowed actions don't cover it. An approval lets that one call run.
+2. **In a mission** the command card is posted as for any command, with no rules and no kind, so it has Aprovar and
+   Recusar only; `decideCommand` refuses `always` and `agent` for it.
+3. **Outside a mission** nobody answers a prompt, so the brain's own tool is answered with `ENV_ASK_MESSAGE` and sent
+   to `read_file`, `write_file` or `run_code`, whose call opens the card: the gateway's new `asksAlways` hook on a
+   tool (`ToolDefinition`) asks for an input that names an env file, is never lifted by `unaskedAtNever`, and takes no
+   remembered kind. `run_code` reads a bash script as a command and Python or JavaScript by the file's name written
+   out.
+4. **Claude Code's own tools.** `Read` and `Edit` of the usual env file names move from deny rules to `ask` rules
+   (`ENV_ASK_RULES`), which outrank allow rules and `acceptEdits` and reach our prompt tool; the delegated worker's
+   gate asks for the same calls (`allowedHere`), and its folder-wide Grep still skips env files.
+5. **What it does not cover**, each as before: a search by Claude Code's own Grep or Glob over a folder (best effort
+   already), `export_file`, `upload_file`, `review_media`, `run_skill_script` and `start_task`, a shell read in a
+   mission task that a `Bash(cat *)` rule allows, a name built at run time inside code, a read-only (`plan`) turn,
+   which has no card, and a file a secret request delivered (`secretFilePaths`), which never comes back through the
+   file tools. A person reads the card; what an approved script does with the file's values is not read by anyone.
+
+Consequences: an agent that was refused now works with the file after a click, and a person who approves it lets the
+model read its values (they go to the provider like any tool output). That is the choice this addendum makes.
