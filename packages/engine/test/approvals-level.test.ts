@@ -729,6 +729,7 @@ describe("always", () => {
     const prompt = (tool_name: string, input: Record<string, unknown>, asksFirst: boolean) =>
       JSON.parse(runPermissionPrompt({ tool_name, input, scope }, { canRun: true, asksFirst })) as {
         behavior: string;
+        message?: string;
         code?: string;
       };
     for (const asksFirst of [false, true]) {
