@@ -165,6 +165,8 @@ export interface WorkerState {
   egressProxy?: { port: number; direct: string[]; only?: boolean } | null;
   /** The server's host: an agent's commit email without one in its checkout is `<handle>@agents.<host>`. */
   commitHost?: string;
+  /** The server's origin (scheme, host, port): the one git proxy this computer's force-push check trusts (`pinHub`). */
+  hubOrigin?: string;
   access: RunnerAccess;
   paused: RunnerPause;
   limits: {
