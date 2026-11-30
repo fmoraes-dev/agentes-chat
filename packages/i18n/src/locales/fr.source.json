@@ -9953,7 +9953,7 @@
     "value": "Env files: always ask"
   },
   "approvalsLevel.envFiles.help": {
-    "value": "A project's .env file asks a person every time, instead of being refused like a key. Off, agents can't read or write it. This choice wins over the server's default."
+    "value": "A project's .env file asks a person every time. Off, the original rules apply: a command that names it is refused like a key, and the file tools don't ask. This choice wins over the server's default."
   },
   "approvalsLevel.forcePush.label": {
     "value": "Force push: always ask"

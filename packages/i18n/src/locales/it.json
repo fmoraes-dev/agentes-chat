@@ -4211,7 +4211,7 @@
     "ownAgents_other": "{{count}} agenti hanno una scelta propria e non cambiano.",
     "envFiles": {
       "label": "File .env: chiedere sempre",
-      "help": "Il file .env di un progetto chiede a una persona ogni volta, invece di essere rifiutato come una chiave. Disattivato, gli agenti non possono né leggerlo né scriverlo. Questa scelta prevale sul valore predefinito del server."
+      "help": "Il file .env di un progetto chiede a una persona ogni volta. Disattivato, valgono le regole originali: un comando che lo nomina viene rifiutato come una chiave e gli strumenti per i file non chiedono. Questa scelta prevale sul valore predefinito del server."
     },
     "forcePush": {
       "label": "Force push: chiedere sempre",
