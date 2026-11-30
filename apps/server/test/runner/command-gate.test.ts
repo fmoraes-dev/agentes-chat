@@ -334,6 +334,9 @@ test.skipIf(!hasGit)(
     expect(await hold("git push --force origin cursor/pap-582-fix", work)).toBeNull();
     git("remote", "set-url", "--push", "origin", PROXY.replace("agentes.test", "agentes.test@not-ours.example"));
     expect(await hold("git push --force origin cursor/pap-582-fix", work)).toMatchObject({ never: false });
+    // A backslash ends the host for a URL parser but not for git, which pushes to what follows the `@`.
+    git("remote", "set-url", "--push", "origin", PROXY.replace("agentes.test", "agentes.test\\@not-ours.example"));
+    expect(await hold("git push --force origin cursor/pap-582-fix", work)).toMatchObject({ never: false });
     git("remote", "set-url", "--push", "origin", PROXY);
     // A script it runs: the delete in it outranks a push a person could approve on the command line.
     mkdirSync(path.join(work, ".agentes"));

@@ -79,6 +79,8 @@ const once = <T>(read: () => Promise<T>) => {
 
 let hubOrigin: string | null = null;
 export const originOf = (url: string) => {
+  // WHATWG reads `\` as `/` and drops tabs and newlines; git and curl do not, and send the push to another host.
+  if (/[\\\s]/.test(url.trim())) return null;
   try {
     const { protocol, origin } = new URL(url.trim());
     // `blob:` and the like have an origin of their own: only a web address names a server.
