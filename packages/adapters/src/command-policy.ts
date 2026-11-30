@@ -670,7 +670,11 @@ function callNames(
   const cmds = simpleCommands(command);
   if (cmds) {
     return cmds.some(
-      (s) => s.argv.slice(1).some((a, n) => !sshKeyArg(s.argv, n + 1) && names(a)) || s.reads.some((r) => names(r)),
+      (s) =>
+        s.argv.slice(1).some((a, n) => !sshKeyArg(s.argv, n + 1) && names(a)) ||
+        s.reads.some((r) => names(r)) ||
+        // A redirect writes the file: `echo A=1 > .env` asks like `tee .env`. Secrets keep their read-only reading here.
+        (which === "env" && s.writes.some((w) => names(w))),
     );
   }
   // Not plainly readable: any word that names one.
@@ -1133,6 +1137,7 @@ export function readOnlyCall(
   const i = input ?? {};
   if (READ_TOOLS.has(toolName)) return !secretRead(toolName, i, scope) && !envFileCall(toolName, i, scope);
   if (toolName !== "Bash") return false;
+  if (envFileCall("Bash", i, scope)) return false;
   const command = typeof i.command === "string" ? i.command : "";
   if (!command.trim() || command.length > 2000) return false;
   const cmds = simpleCommands(command);

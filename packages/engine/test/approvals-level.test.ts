@@ -698,6 +698,9 @@ describe("always", () => {
     for (const asksFirst of [false, true]) {
       for (const [tool, input] of [
         ["Bash", { command: "cat .env" }],
+        ["Bash", { command: "echo A=1 > .env" }],
+        ["Bash", { command: "echo A=1 >.env" }],
+        ["Bash", { command: "printf x >> .env.local" }],
         ["Bash", { command: "source api/.env.local && npm start" }],
         ["Read", { file_path: "/work/.env.production" }],
         ["Edit", { file_path: "/work/.env", old_string: "A=1", new_string: "A=2" }],
@@ -713,6 +716,7 @@ describe("always", () => {
     expect(ENV_ASK_MESSAGE).toContain("read_file or write_file, or run the same command with run_code");
     // What holds no values runs as any file does, and a key is refused as before.
     expect(prompt("Bash", { command: "cat .env.example" }, false).behavior).toBe("allow");
+    expect(prompt("Bash", { command: "echo hi > x.txt" }, false).behavior).toBe("allow");
     expect(prompt("Write", { file_path: "/work/.env.example", content: "A=" }, false).behavior).toBe("allow");
     expect(prompt("Bash", { command: "cat .env ~/.ssh/id_rsa" }, false)).toMatchObject({ code: "secret" });
     expect(prompt("Read", { file_path: "/home/ada/.aws/credentials" }, false)).toMatchObject({ code: "secret" });
