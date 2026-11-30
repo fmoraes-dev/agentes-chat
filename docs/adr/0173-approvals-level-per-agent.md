@@ -338,3 +338,23 @@ What follows is how it behaves with the setting on.
 
 Consequences: an agent that was refused now works with the file after a click, and a person who approves it lets the
 model read its values (they go to the provider like any tool output). That is the choice this addendum makes.
+
+**Per workspace.** The two settings above (`ENV_FILES_ASK`, and `FORCE_PUSH_ASK` of ADR 0024) are the instance's. A
+workspace's owners and administrators choose for their own in Settings › Aprovações, under the workspace's level: an
+"Arquivos .env: perguntar sempre" switch and a "Force push: perguntar sempre" one (`SensitiveOperationsRows`;
+`PUT …/organizations/{orgId}/sensitive-operations`, `setSensitiveOperations` in `sensitive-operations.ts`, audited as
+`organization.sensitive_operations`). They are stored in `organization_settings.env_files_ask` and `force_push_ask`,
+both nullable: null follows the instance. For env files the workspace's choice wins over `ENV_FILES_ASK` in both
+directions (`envFilesAsk`); a force push has the instance as its ceiling, so it asks only when the instance allows it
+and the workspace hasn't turned it off (`forcePushAsk`), the server answers 409 `approval.force_push_locked` to a
+workspace that turns it on while the instance refuses, and the app shows that switch locked, off, with the reason.
+Every decision site (`handlePermissionPrompt`, `decideCommand`, `runPermissionPrompt`, the tools' `asksAlways`,
+`computerSentence`, the git tools and the proxy) reads the workspace's value instead of the process-wide one; the
+rules above, and the runner, are unchanged. The mobile app doesn't show the switches yet.
+
+**Migration and rollback.** Migration 0372 adds the two columns, nullable and with no default, so an instance that
+sets nothing and a workspace that chooses nothing behave as before, and an older build never names them. It does
+count as one more migration, though: a build that migrates on boot refuses a database that has more migrations than it
+knows (`prepareDatabase`, "migrated by a newer version"), so going back to a build from before 0372 needs
+`RUN_MIGRATIONS_ON_BOOT=false` (as `deploy/deploy.sh` runs it, migrating as a separate step); the columns stay and are
+ignored.
