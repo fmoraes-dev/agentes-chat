@@ -187,6 +187,12 @@ export interface ToolDefinition {
    */
   whyAsks?: boolean;
   /**
+   * A call with this input asks a person every time (an env file, ADR 0173 addendum), whatever the agent's level
+   * and any saved rule: it is never lifted at "Nunca perguntar", never covered by "Aprovar sempre" or a routine's
+   * allowed actions, and its card offers neither. A reason the call gives is shown on the card.
+   */
+  asksAlways?(input: Record<string, unknown>): boolean;
+  /**
    * The output is third-party content (an MCP server's answer: issues, pages,
    * messages anyone can write). The gateway hands it to the model inside an
    * `<external_data>` block so instructions in it read as data. Tools that

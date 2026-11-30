@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { ENV_ASK_MESSAGE } from "@agenteschat/adapters";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   type ApprovalsLevel,
@@ -684,6 +685,37 @@ describe("always", () => {
     // A tool the table doesn't know stays out of a routine's reach, asked or not.
     expect(await outcome(ctx, UNKNOWN)).toMatch(/routine's background work can't use this tool/);
     expect(ran).toEqual([LIST_ISSUES.name]);
+  });
+
+  test("an env file is never allowed here, whatever the level: the agent is sent to the tools whose call asks", () => {
+    const scope = { cwd: "/work", folders: ["/work"], home: "/home/ada" };
+    const prompt = (tool_name: string, input: Record<string, unknown>, asksFirst: boolean) =>
+      JSON.parse(runPermissionPrompt({ tool_name, input, scope }, { canRun: true, asksFirst })) as {
+        behavior: string;
+        message?: string;
+        code?: string;
+      };
+    for (const asksFirst of [false, true]) {
+      for (const [tool, input] of [
+        ["Bash", { command: "cat .env" }],
+        ["Bash", { command: "source api/.env.local && npm start" }],
+        ["Read", { file_path: "/work/.env.production" }],
+        ["Edit", { file_path: "/work/.env", old_string: "A=1", new_string: "A=2" }],
+        ["Write", { file_path: "/work/.env", content: "A=1" }],
+      ] as const) {
+        expect([tool, input, prompt(tool, input, asksFirst)]).toEqual([
+          tool,
+          input,
+          { behavior: "deny", message: ENV_ASK_MESSAGE, code: "asks" },
+        ]);
+      }
+    }
+    expect(ENV_ASK_MESSAGE).toContain("read_file or write_file, or run the same command with run_code");
+    // What holds no values runs as any file does, and a key is refused as before.
+    expect(prompt("Bash", { command: "cat .env.example" }, false).behavior).toBe("allow");
+    expect(prompt("Write", { file_path: "/work/.env.example", content: "A=" }, false).behavior).toBe("allow");
+    expect(prompt("Bash", { command: "cat .env ~/.ssh/id_rsa" }, false)).toMatchObject({ code: "secret" });
+    expect(prompt("Read", { file_path: "/home/ada/.aws/credentials" }, false)).toMatchObject({ code: "secret" });
   });
 
   test("the computer's own shell sends what isn't a read to run_code, whose call asks", () => {

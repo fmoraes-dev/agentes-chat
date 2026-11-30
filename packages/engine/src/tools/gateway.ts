@@ -1581,15 +1581,17 @@ export function createToolGateway(deps: {
       // A call that asks a person says why (shown on its card); the tool itself never sees it. It is
       // asked for last: a call refused for any other reason (its input, a repository outside the agent's
       // list) gets that reason first.
-      const never = unaskedAtNever(level, tool, authority);
+      // An env file asks every time: no level lifts it, no saved rule or routine covers it (ADR 0173 addendum).
+      const always = tool.asksAlways?.(call.input) === true;
+      const never = !always && unaskedAtNever(level, tool, authority);
       // A `whyAsks` tool's own `why` never makes a call ask: whether a command waits for a person is what the
       // command does, judged by the computer (held below), the same with or without a reason.
-      const wouldAsk = needsApproval(tool, decision);
+      const wouldAsk = always || needsApproval(tool, decision);
       unasked = never && wouldAsk;
       let approves = wouldAsk && !never;
       let why = "";
       let whyMissing = false;
-      if (asksPerson(tool, decision) || saysWhy(tool, call.input)) {
+      if (always || asksPerson(tool, decision) || saysWhy(tool, call.input)) {
         const taken = takeWhy(tool.inputSchema, call.input);
         why = onCard(taken.why ?? "");
         whyMissing = !taken.why && !unasked && asksPerson(tool, decision);
@@ -1670,7 +1672,7 @@ export function createToolGateway(deps: {
         }
         return false;
       };
-      const kinds = approves ? await rememberKinds(tool, call.input, authority, level) : [];
+      const kinds = approves && !always ? await rememberKinds(tool, call.input, authority, level) : [];
       const remember = kinds[0] ?? null;
       if (await coveredBy(kinds)) approves = false;
       // The routine's own job: an action its creator allowed when they set it up runs like an allowed one, every run,
@@ -1679,7 +1681,7 @@ export function createToolGateway(deps: {
       // joined it (the end of a task, another routine's report, another agent's message) is not the job the person
       // set up, and would choose an allowed action's arguments.
       const ownJobBrief =
-        !approves || level === "always"
+        !approves || always || level === "always"
           ? null
           : authority?.kind === "routine"
             ? authority.brief

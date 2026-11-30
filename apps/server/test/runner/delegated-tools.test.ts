@@ -731,12 +731,18 @@ test("Read refuses secrets by name, through a link, in the browser's folder and 
   writeFileSync(path.join(folder, ".agentes", "browser", "Cookies"), "c\n");
   mkdirSync(path.join(folder, "keys"));
   writeFileSync(path.join(folder, "keys", "ada.pem"), "k\n");
-  for (const file of [".env", "plain.txt", ".agentes/browser/Cookies", "keys/ada.pem"]) {
+  for (const file of [".agentes/browser/Cookies", "keys/ada.pem"]) {
     const out = await call("Read", { file_path: path.join(folder, file) });
     expect(out.isError).toBe(true);
     expect(textOf(out)).not.toContain("1\t");
   }
   expect(asked).toEqual([]);
+  // An env file, by name or through a link, asks a person instead (ADR 0173 addendum); nothing of it is shown unasked.
+  for (const file of [".env", "plain.txt"]) {
+    const out = await call("Read", { file_path: path.join(folder, file) });
+    expect(textOf(out)).not.toContain("1\t");
+  }
+  expect(asked.length).toBeGreaterThanOrEqual(2);
 });
 
 test("Read shows a file a command wrote a secret into, redacted", async () => {
