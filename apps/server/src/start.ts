@@ -91,6 +91,7 @@ import {
   setEnvFilesAsk,
   setFontsDir,
   setForcePushAsk,
+  setForcePushBranches,
   setMessageLinkBase,
   setRestrictionNotices,
   setScreenJudgments,
@@ -180,6 +181,8 @@ export function applyBootSwitches(config: Config, log?: Logger) {
   setEnvFilesAsk(config.ENV_FILES_ASK);
   // An agent's own branch may be force-pushed with a person's approval each time, or never (ADR 0024 addendum).
   setForcePushAsk(config.FORCE_PUSH_ASK);
+  // And the folders besides agentes/<handle>/ whose branches an agent created, asked for the same way.
+  setForcePushBranches(config.FORCE_PUSH_BRANCHES);
 }
 
 /**

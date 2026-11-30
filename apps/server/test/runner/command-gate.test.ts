@@ -314,7 +314,8 @@ test.skipIf(!hasGit)(
       never: true,
       message: expect.stringContaining("Push to a branch of your own"),
     });
-    expect(await hold("git push --force origin cursor/pap-582-fix", work)).toMatchObject({ never: true });
+    // A force push to another branch goes on to the proxy, which decides it.
+    expect(await hold("git push --force origin cursor/pap-582-fix", work)).toBeNull();
     // A script it runs: the delete in it outranks a push a person could approve on the command line.
     mkdirSync(path.join(work, ".agentes"));
     writeFileSync(path.join(work, ".agentes", "clean.sh"), "git push origin --delete old\n");

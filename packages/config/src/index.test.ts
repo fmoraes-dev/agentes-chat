@@ -429,6 +429,19 @@ test("FORCE_PUSH_ASK is off by default (a push must fast-forward, as upstream ha
   expect(loadConfig({ ...valid, FORCE_PUSH_ASK: "true" }).FORCE_PUSH_ASK).toBe(true);
 });
 
+test("FORCE_PUSH_BRANCHES is empty by default (agentes/<handle>/ alone) and takes folders ending in /*", () => {
+  expect(loadConfig(valid).FORCE_PUSH_BRANCHES).toEqual([]);
+  expect(loadConfig({ ...valid, FORCE_PUSH_BRANCHES: " feature/*, test/* ,,ana/ci/*" }).FORCE_PUSH_BRANCHES).toEqual([
+    "feature/*",
+    "test/*",
+    "ana/ci/*",
+  ]);
+  // Only a folder and /*: a bare star, a name, a star inside a name, or a regex are refused.
+  for (const bad of ["*", "main", "feature/x", "feat*/a", "fe(a|b)/*", "/*", "feature/**"]) {
+    expect(() => loadConfig({ ...valid, FORCE_PUSH_BRANCHES: bad })).toThrow();
+  }
+});
+
 describe("redactConfig", () => {
   test("masks every secret", () => {
     const redacted = redactConfig(
