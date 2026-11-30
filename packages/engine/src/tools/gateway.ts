@@ -216,10 +216,15 @@ export async function rememberKinds(
   return kinds;
 }
 
-/** Our own tools whose job is asking a person: the agent chose to ask, so one that never asks still does. */
+/**
+ * Our own tools whose job is asking a person: the agent chose to ask, so one that never asks still does, and the card
+ * keeps no rule (`request_branch_push` keeps its one-branch rule; `request_force_push` none: each push asks).
+ */
 const ASKING_TOOLS = new Set(["request_approval", REQUEST_PERMISSION_TOOL, "send_feedback"]);
 export const asksByChoice = (tool: Pick<ToolDefinition, "name" | "scope" | "connectionId">) =>
-  tool.connectionId ? gitVerbOf(tool) === "request_branch_push" : ASKING_TOOLS.has(tool.name);
+  tool.connectionId
+    ? ["request_branch_push", "request_force_push"].includes(gitVerbOf(tool) ?? "")
+    : ASKING_TOOLS.has(tool.name);
 
 /**
  * "Nunca perguntar" (`agents.approvals_level` = `never`, ADR 0173 as amended 2026-11-12): whether a call of this tool
