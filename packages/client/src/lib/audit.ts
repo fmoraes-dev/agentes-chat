@@ -93,6 +93,7 @@ export function auditPhrase(t: TFunction, row: AuditRow, locale?: string): strin
   if (row.action === "organization.accent_changed") return t("audit.change.accentChanged");
   // A person sent a routine back to its agent, retiring its script (ADR 0317).
   if (row.action === "routine.script_undone") return t("audit.change.routineScriptUndone");
+  if (row.action === "organization.sensitive_operations") return t("audit.change.sensitiveOperations");
   if (row.action === "agent.merged_without_asking") {
     return t("audit.change.mergedWithoutAsking", { repo: row.target.id ?? "" });
   }
