@@ -1587,7 +1587,7 @@ export function createToolGateway(deps: {
       // asked for last: a call refused for any other reason (its input, a repository outside the agent's
       // list) gets that reason first.
       // An env file asks every time: no level lifts it, no saved rule or routine covers it (ADR 0173 addendum).
-      const always = tool.asksAlways?.(call.input) === true;
+      const always = (await tool.asksAlways?.(call.input, ctx)) === true;
       const never = !always && unaskedAtNever(level, tool, authority);
       // A `whyAsks` tool's own `why` never makes a call ask: whether a command waits for a person is what the
       // command does, judged by the computer (held below), the same with or without a reason.
