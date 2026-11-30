@@ -424,6 +424,11 @@ test("ENV_FILES_ASK is off by default (an env file is refused as upstream had it
   expect(loadConfig({ ...valid, ENV_FILES_ASK: "true" }).ENV_FILES_ASK).toBe(true);
 });
 
+test("FORCE_PUSH_ASK is off by default (a push must fast-forward, as upstream had it) and on when set", () => {
+  expect(loadConfig(valid).FORCE_PUSH_ASK).toBe(false);
+  expect(loadConfig({ ...valid, FORCE_PUSH_ASK: "true" }).FORCE_PUSH_ASK).toBe(true);
+});
+
 describe("redactConfig", () => {
   test("masks every secret", () => {
     const redacted = redactConfig(
