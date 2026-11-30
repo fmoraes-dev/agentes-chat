@@ -45,6 +45,7 @@ import { recordAudit } from "./audit";
 import { fedByRoutine, runAuthorityById } from "./authority";
 import { sniffModelImage } from "./avatars";
 import { autoComputer, deviceRoster, devicesForRequester, rosterFacts, secretsMayGo } from "./device-resolve";
+import { envFilesAsk } from "./env-files";
 import { ToolOffError } from "./errors";
 import { publishChannelEvent } from "./events";
 import { copyToComputer } from "./file-pulls";
@@ -500,7 +501,11 @@ export function computerSentence(info: ComputerInfo) {
         ? `Paths outside your folder${info.execAllowed ? ", your home (to read)" : ""}${info.folders.length > 0 ? " and those" : ""} are refused.`
         : "Paths outside your folder (and those) are refused; ask for another folder with request_folder_access.",
     info.execAllowed
-      ? "When asked about something on it, find out yourself before answering: run the tool's CLI in a non-interactive form (--help, --json, -p) or a tool made for that question (e.g. `npx ccusage` sums Claude Code's token use and cost from its local session logs). A command that only works interactively is not a dead end: look for another way to the same data. Never read or show credential files, tokens or keys, even when you can reach them. A `.env` file asks a person every time: touch one only when the work needs it, and say why. Hand work back to the person only when it truly needs them (a sign-in, a password, a screen only they can see), and then say exactly what to do."
+      ? "When asked about something on it, find out yourself before answering: run the tool's CLI in a non-interactive form (--help, --json, -p) or a tool made for that question (e.g. `npx ccusage` sums Claude Code's token use and cost from its local session logs). A command that only works interactively is not a dead end: look for another way to the same data. " +
+        (envFilesAsk()
+          ? "Never read or show credential files, tokens or keys, even when you can reach them. A `.env` file asks a person every time: touch one only when the work needs it, and say why."
+          : "Never read or show credential files, tokens, keys or .env files, even when you can reach them.") +
+        " Hand work back to the person only when it truly needs them (a sign-in, a password, a screen only they can see), and then say exactly what to do."
       : "",
   ]
     .filter(Boolean)
@@ -935,7 +940,7 @@ export function createSandboxToolSource(
       sensitive: requireApproval,
       whyAsks: true,
       // An env file in the script: a person decides each time (ADR 0173 addendum).
-      asksAlways: (input) => envInCode(str(input.code), str(input.language)),
+      asksAlways: (input) => envFilesAsk() && envInCode(str(input.code), str(input.language)),
       inputSchema: {
         type: "object",
         properties: {
@@ -1090,7 +1095,7 @@ export function createSandboxToolSource(
       description:
         "Write a text file in your computer's workspace (creates folders; overwrites). Checks the syntax of JavaScript, TypeScript, JSON, YAML and TOML files. Write a long file in parts with append.",
       scope: SANDBOX_FILES_SCOPE,
-      asksAlways: (input) => isEnvFile(str(input.path)),
+      asksAlways: (input) => envFilesAsk() && isEnvFile(str(input.path)),
       inputSchema: {
         type: "object",
         properties: {
@@ -1144,7 +1149,7 @@ export function createSandboxToolSource(
       description: "Read a text file from your computer's workspace.",
       scope: SANDBOX_FILES_SCOPE,
       readsOutside: true,
-      asksAlways: (input) => isEnvFile(str(input.path)),
+      asksAlways: (input) => envFilesAsk() && isEnvFile(str(input.path)),
       inputSchema: {
         type: "object",
         properties: { path: pathProp, ...computerProp(devices) },

@@ -88,6 +88,7 @@ import {
   STARTUP_RAMP_MS,
   SURFACE_PREFIX,
   serverLending,
+  setEnvFilesAsk,
   setFontsDir,
   setMessageLinkBase,
   setRestrictionNotices,
@@ -173,6 +174,8 @@ export function applyBootSwitches(config: Config, log?: Logger) {
   setWorkspaceComputers(config.MACHINE_PROVISIONING === "external");
   setWakeAtRunStart(config.WAKE_AT_RUN_START);
   setScreenJudgments(config.SCREEN_JUDGMENTS, config.SCREEN_JUDGMENTS_ORGS, log);
+  // An env file asks a person each time, or is refused as a key is (ADR 0173 addendum).
+  setEnvFilesAsk(config.ENV_FILES_ASK);
 }
 
 /**

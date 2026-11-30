@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   FILE_PULL_PROTOCOL,
   LOCAL_MCP_PROTOCOL,
@@ -36,6 +36,7 @@ import {
   setAgentMergeRepositories,
   setAgentOwnMcp,
   setAgentSkills,
+  setEnvFilesAsk,
   type ToolContext,
   toolAccess,
   updateSandboxSettings,
@@ -49,6 +50,7 @@ const WHY = "The person asked for this and the checks passed: this action finish
 
 let f: Fixture;
 afterEach(async () => {
+  setEnvFilesAsk(false);
   await f?.machineHub?.stop();
   const current = f;
   f = undefined as unknown as Fixture;
@@ -863,6 +865,7 @@ describe("commands the computer holds for a person (ADR 0053 §3)", () => {
 });
 
 describe("an env file asks a person every time (ADR 0173 addendum)", () => {
+  beforeEach(() => setEnvFilesAsk(true));
   const invoke = (ctx: ToolContext, name: string, input: Record<string, unknown>) =>
     f.tools?.invoke(ctx, { toolUseId: crypto.randomUUID(), name, input });
   const asked = async (ctx: ToolContext, name: string, input: Record<string, unknown>) => {
@@ -904,6 +907,25 @@ describe("an env file asks a person every time (ADR 0173 addendum)", () => {
       expect(await call(ctx, "read_file", { path: ".env.example" })).toMatchObject({ isError: true });
       expect((await call(ctx, "write_file", { path: ".env.example", content: "A=" })).isError).toBeFalsy();
       expect(await call(ctx, "run_code", { language: "bash", code: "cp .env.example env.txt" })).toMatchObject({
+        isError: false,
+      });
+    });
+  }
+});
+
+describe("ENV_FILES_ASK off: an env file is no card, as upstream had it (ADR 0173 addendum)", () => {
+  for (const level of ["risky", "never"] as const) {
+    test(`at ${level}: read_file, write_file and run_code on an env file run unasked`, async () => {
+      f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
+      await f.db.update(schema.agents).set({ approvalsLevel: level }).where(eq(schema.agents.id, f.agent.id));
+      await connectedComputer(f, { exec: () => ({ exitCode: 0, stdout: "ok", stderr: "" }) });
+      const ctx = await runCtx();
+      expect((await call(ctx, "write_file", { path: "api/.env.local", content: "A=1" })).isError).toBeFalsy();
+      expect((await call(ctx, "read_file", { path: "api/.env.local" })).content).toContain("A=1");
+      expect(await call(ctx, "run_code", { language: "bash", code: "source .env && npm start" })).toMatchObject({
+        isError: false,
+      });
+      expect(await call(ctx, "run_code", { language: "python", code: 'print(open(".env").read())' })).toMatchObject({
         isError: false,
       });
     });
