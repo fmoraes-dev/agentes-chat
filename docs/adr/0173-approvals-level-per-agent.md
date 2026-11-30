@@ -283,7 +283,10 @@ it, so it now asks instead of being refused. Keys, tokens, account folders and t
    already), `export_file`, `upload_file`, `review_media`, `run_skill_script` and `start_task`, a shell read in a
    mission task that a `Bash(cat *)` rule allows, a name built at run time inside code, a read-only (`plan`) turn,
    which has no card, and a file a secret request delivered (`secretFilePaths`), which never comes back through the
-   file tools. A person reads the card; what an approved script does with the file's values is not read by anyone.
+   file tools. A call also asks only when its text names the file: `dd of=.env`, a loader with no file name
+   (`dotenv.config()`, `load_dotenv()`), a symlink that points at an env file, and a framework or CLI that reads `.env`
+   by itself (`bun run`, `npm start`) are not caught. A shell redirect into one (`echo A=1 > .env`) names it and asks.
+   A person reads the card; what an approved script does with the file's values is not read by anyone.
 
 Consequences: an agent that was refused now works with the file after a click, and a person who approves it lets the
 model read its values (they go to the provider like any tool output). That is the choice this addendum makes.
