@@ -4202,12 +4202,13 @@
     "ownAgents_other": "{{count}} agents hebben een eigen keuze en veranderen niet.",
     "envFiles": {
       "label": "Env-bestanden: altijd vragen",
-      "help": "Het .env-bestand van een project vraagt elke keer een persoon. Uit, gelden de oorspronkelijke regels: een opdracht die het noemt wordt geweigerd als een sleutel, en de bestandstools vragen niets. Deze keuze gaat voor op de standaardwaarde van de server."
+      "help": "Aan vraagt het .env-bestand van een project elke keer een persoon. Uit (standaard) gelden de oorspronkelijke regels: een opdracht die het noemt wordt geweigerd als een sleutel, maar de bestandstools vragen niets, dus uit beschermt geen geheimen.",
+      "locked": "Dit wordt hier niet aangeboden, dus de oorspronkelijke regels gelden en het kan niet worden aangezet. Een eerder opgeslagen keuze geldt weer als het wordt aangeboden."
     },
     "forcePush": {
       "label": "Force push: altijd vragen",
-      "help": "Een agent kan via de git-proxy vragen om een force push op zijn eigen branch, en een persoon keurt elke push goed. „Nooit vragen” en „Altijd goedkeuren” slaan dit niet over. Andere branches blijven geweigerd.",
-      "locked": "Force push staat hier voor alle werkruimtes uit, dus deze optie kan niet worden aangezet."
+      "help": "Een agent kan via de git-proxy vragen om een force push op zijn eigen branch, en een persoon keurt elke push goed. Uit moet een push een fast-forward zijn, en uitzetten stopt ook een nog niet gebruikte goedkeuring. „Nooit vragen” en „Altijd goedkeuren” slaan dit niet over. Andere branches blijven geweigerd.",
+      "locked": "Force push staat hier uit, dus deze optie kan niet worden aangezet. Een eerder opgeslagen keuze geldt weer als het wordt aangezet."
     }
   },
   "brakes": {
@@ -17083,7 +17084,8 @@
     },
     "approval": {
       "alwaysUnavailable": "Dit verzoek kan niet voorgoed goedgekeurd worden. Keur alleen dit verzoek goed.",
-      "forcePushLocked": "Force push staat hier uit."
+      "forcePushLocked": "Force push staat hier uit.",
+      "envFilesLocked": "Vragen bij .env-bestanden is hier niet beschikbaar."
     },
     "mail": {
       "accountNotFound": "Deze mailbox is niet meer gekoppeld. Koppel hem opnieuw bij Connectors.",

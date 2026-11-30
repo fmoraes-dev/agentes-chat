@@ -3174,14 +3174,18 @@ export interface OrgSettings {
   sensitiveOperations?: SensitiveOperations;
 }
 
-/** One sensitive operation: what the workspace gets (`on`), what the server says (`instance`) and its own choice (`own`, null follows the server). */
+/**
+ * One sensitive operation: what the workspace gets (`on`: the server unlocks the switch and the workspace turned it
+ * on), whether the server unlocks it (`instance`: false shows the switch off and disabled) and what is stored for
+ * the workspace (`own`, null = never touched = off; it applies again if the server unlocks the switch).
+ */
 export interface SensitiveChoice {
   on: boolean;
   instance: boolean;
   own: boolean | null;
 }
 
-/** Env files and force pushes: each asks a person every time when on. A server that refuses force pushes locks that one off. */
+/** Env files and force pushes: each asks a person every time when on. A server that doesn't unlock one locks it off. */
 export interface SensitiveOperations {
   envFiles: SensitiveChoice;
   forcePush: SensitiveChoice;

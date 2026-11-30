@@ -4518,12 +4518,13 @@
     "ownAgents_other": "{{count}} agenta ma własny wybór i się nie zmieni.",
     "envFiles": {
       "label": "Pliki .env: zawsze pytaj",
-      "help": "Plik .env projektu za każdym razem pyta osobę. Po wyłączeniu obowiązują pierwotne reguły: polecenie, które go wymienia, jest odrzucane jak klucz, a narzędzia plikowe nie pytają. Ten wybór ma pierwszeństwo przed ustawieniem domyślnym serwera."
+      "help": "Po włączeniu plik .env projektu za każdym razem pyta osobę. Po wyłączeniu (domyślnie) obowiązują pierwotne reguły: polecenie, które go wymienia, jest odrzucane jak klucz, ale narzędzia plikowe nie pytają, więc wyłączenie nie chroni sekretów.",
+      "locked": "To nie jest tu oferowane, więc obowiązują pierwotne reguły i nie można tego włączyć. Wcześniej zapisany wybór zacznie znów działać, gdy to udostępniono."
     },
     "forcePush": {
       "label": "Force push: zawsze pytaj",
-      "help": "Agent może poprosić o force push na własnej gałęzi przez proxy git, a osoba zatwierdza każdy push. „Nigdy nie pytaj” i „Zawsze zatwierdzaj” tego nie pomijają. Pozostałe gałęzie nadal są odrzucane.",
-      "locked": "Force push jest tu wyłączony dla wszystkich przestrzeni roboczych, więc tej opcji nie można włączyć."
+      "help": "Agent może poprosić o force push na własnej gałęzi przez proxy git, a osoba zatwierdza każdy push. Po wyłączeniu push musi być fast-forward, a wyłączenie wstrzymuje też jeszcze niewykorzystane zatwierdzenie. „Nigdy nie pytaj” i „Zawsze zatwierdzaj” tego nie pomijają. Pozostałe gałęzie nadal są odrzucane.",
+      "locked": "Force push jest tu wyłączony, więc tej opcji nie można włączyć. Wcześniej zapisany wybór zacznie znów działać, gdy zostanie włączony."
     }
   },
   "brakes": {
@@ -18193,7 +18194,8 @@
     },
     "approval": {
       "alwaysUnavailable": "Tej prośby nie można zatwierdzić na stałe. Zatwierdź tylko tę jedną.",
-      "forcePushLocked": "Force push jest tu wyłączony."
+      "forcePushLocked": "Force push jest tu wyłączony.",
+      "envFilesLocked": "Pytanie o pliki .env nie jest tu dostępne."
     },
     "mail": {
       "accountNotFound": "Ta skrzynka pocztowa nie jest już połączona. Połącz ją ponownie w Konektorach.",
