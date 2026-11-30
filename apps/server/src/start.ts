@@ -106,6 +106,7 @@ import {
   setApprovalWording,
   setEnvFilesAsk,
   setFontsDir,
+  setForcePushAsk,
   setMessageLinkBase,
   setPlacesUrl,
   setRestrictionNotices,
@@ -198,6 +199,8 @@ export function applyBootSwitches(config: Config) {
   setWakeAtRunStart(config.WAKE_AT_RUN_START);
   // An env file asks a person each time, or is refused as a key is (ADR 0173 addendum).
   setEnvFilesAsk(config.ENV_FILES_ASK);
+  // An agent's own branch may be force-pushed with a person's approval each time, or never (ADR 0024 addendum).
+  setForcePushAsk(config.FORCE_PUSH_ASK);
 }
 
 /**
