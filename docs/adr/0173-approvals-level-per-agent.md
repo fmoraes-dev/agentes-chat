@@ -101,7 +101,8 @@ sentence of 5 above, and the Consequences where they differ.
    the hourly cap on pull requests all hold: they are limits, not questions. A mission task's call has no run and
    follows the mission's own setting, as before.
 3. **What still shows a card at `never`**: only the tools whose job is asking a person, because the agent chose
-   to ask: `request_approval`, `request_permission`, `send_feedback`, `request_branch_push`, and the question
+   to ask: `request_approval`, `request_permission`, `send_feedback`, `request_branch_push`, `request_force_push` (with
+   `FORCE_PUSH_ASK`, ADR 0024 addendum of 2026-11-30), and the question
    and proposal cards (`ask_user`, `ask_choices`, `propose_*`, `offer_*`, `request_secret`).
 4. **One place decides it.** `unaskedAtNever(level, tool, authority)` is read by the call, the listing (the tool
    lists without its `why` and is marked `unasked`, so no directory or prompt line says it asks), the held

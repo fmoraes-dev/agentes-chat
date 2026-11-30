@@ -182,6 +182,7 @@ export const GIT_TOOL_SCOPES = {
   open_pull_request: "pr.write",
   delete_branches: "git.write",
   request_branch_push: "git.write",
+  request_force_push: "git.write",
 } as const;
 export type GitVerb = keyof typeof GIT_TOOL_SCOPES;
 
