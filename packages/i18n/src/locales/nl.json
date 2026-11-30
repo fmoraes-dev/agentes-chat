@@ -4066,7 +4066,16 @@
     "workspaceLead": "Wanneer agents iemand vragen voordat ze iets doen.",
     "workspaceHelp": "Elke agent volgt deze keuze tot iemand die van de agent wijzigt op zijn pagina.",
     "ownAgents_one": "{{count}} agent heeft een eigen keuze en verandert niet.",
-    "ownAgents_other": "{{count}} agents hebben een eigen keuze en veranderen niet."
+    "ownAgents_other": "{{count}} agents hebben een eigen keuze en veranderen niet.",
+    "envFiles": {
+      "label": "Env-bestanden: altijd vragen",
+      "help": "Het .env-bestand van een project vraagt elke keer een persoon, in plaats van geweigerd te worden als een sleutel. Uit: agenten kunnen het niet lezen of schrijven. Deze keuze gaat voor op de standaardwaarde van de server."
+    },
+    "forcePush": {
+      "label": "Force push: altijd vragen",
+      "help": "Een agent kan via de git-proxy vragen om een force push op zijn eigen branch, en een persoon keurt elke push goed. „Nooit vragen” en „Altijd goedkeuren” slaan dit niet over. Andere branches blijven geweigerd.",
+      "locked": "Force push staat hier voor alle werkruimtes uit, dus deze optie kan niet worden aangezet."
+    }
   },
   "brakes": {
     "title": "Werk waar niemand om vroeg",
@@ -16655,7 +16664,8 @@
       "notRequester": "Alleen wie erom vroeg, kan het versturen."
     },
     "approval": {
-      "alwaysUnavailable": "Dit verzoek kan niet voorgoed goedgekeurd worden. Keur alleen dit verzoek goed."
+      "alwaysUnavailable": "Dit verzoek kan niet voorgoed goedgekeurd worden. Keur alleen dit verzoek goed.",
+      "forcePushLocked": "Force push staat hier uit."
     },
     "mail": {
       "accountNotFound": "Deze mailbox is niet meer gekoppeld. Koppel hem opnieuw bij Connectors.",
@@ -18504,6 +18514,7 @@
     "change": {
       "mergedWithoutAsking": "Gemerged in {{repo}} zonder te vragen",
       "accentChanged": "Heeft de accentkleur van de werkruimte gewijzigd",
+      "sensitiveOperations": "Heeft gewijzigd wat een persoon vraagt bij env-bestanden en force push",
       "pattern": "{{verb}}: {{area}}",
       "approval": {
         "approved": "Een verzoek goedgekeurd",

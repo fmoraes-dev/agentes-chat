@@ -4468,6 +4468,16 @@ export const en = {
     workspaceHelp: "Each agent follows this choice until someone changes its own on the agent's page.",
     ownAgents_one: "{{count}} agent has its own choice and won't change.",
     ownAgents_other: "{{count}} agents have their own choice and won't change.",
+    /** Settings → Approvals, under the workspace's level: env files and force pushes, each a switch (ADR 0173 addendum). */
+    envFiles: {
+      label: "Env files: always ask",
+      help: "A project's .env file asks a person every time, instead of being refused like a key. Off, agents can't read or write it. This choice wins over the server's default.",
+    },
+    forcePush: {
+      label: "Force push: always ask",
+      help: 'An agent can ask to force-push its own branch through the git proxy, and a person approves each push. "Never ask" and "Always approve" don\'t skip it. Other branches stay refused.',
+      locked: "Force pushes are turned off here for every workspace, so this can't be switched on.",
+    },
   },
   /** Agent settings: what it may start that nobody asked for directly, and which agents it may call (ADR 0131). */
   brakes: {
@@ -17124,6 +17134,7 @@ export const en = {
     },
     approval: {
       alwaysUnavailable: "This request can't be approved for good. Approve just this one.",
+      forcePushLocked: "Force pushes are turned off here.",
     },
     mail: {
       accountNotFound: "This mailbox is no longer connected. Connect it again in Connectors.",
@@ -19199,6 +19210,7 @@ export const en = {
     change: {
       mergedWithoutAsking: "Merged in {{repo}} without asking",
       accentChanged: "Changed the workspace's accent color",
+      sensitiveOperations: "Changed what asks a person for env files and force pushes",
       pattern: "{{verb}} {{area}}",
       approval: {
         approved: "Approved a request",

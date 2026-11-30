@@ -4,6 +4,7 @@ import {
   type ApprovalsLevel,
   useAgents,
   useChangeWhenAsks,
+  useSetSensitiveOperations,
   useSettings,
   useSetWorkspaceApprovalsLevel,
   useUndoWhenAsks,
@@ -15,7 +16,7 @@ import {
   ownApprovalsCount,
 } from "@agenteschat/client/lib/approvals-level";
 import { can } from "@agenteschat/client/lib/permissions";
-import { Button, Checkbox, cx, Dialog, DialogBody, InfoHint, OptionList } from "@agenteschat/ui";
+import { Button, Checkbox, cx, Dialog, DialogBody, InfoHint, OptionList, Switch } from "@agenteschat/ui";
 import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
@@ -198,4 +199,55 @@ export function WorkspaceApprovalsRow() {
       </ApprovalsLevelDialog>
     </div>
   );
+}
+
+/**
+ * Settings → Aprovações, under the workspace's level (ADR 0173 addendum, ADR 0024 addendum): whether an env file and
+ * a force push ask a person every time, each its own switch, for owners and administrators (the server's
+ * `setSensitiveOperations` checks the same). A server that refuses force pushes locks that switch off and says why.
+ */
+export function SensitiveOperationsRows() {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const settings = useSettings(org.id);
+  const set = useSetSensitiveOperations(org.id);
+  const ops = settings.data?.sensitiveOperations;
+  // An older server doesn't say: nothing to switch.
+  if (!can(org, "administrator") || !ops) return null;
+  const rows = [
+    { key: "envFiles", choice: ops.envFiles, locked: false, save: (on: boolean) => set.mutate({ envFilesAsk: on }) },
+    {
+      key: "forcePush",
+      choice: ops.forcePush,
+      locked: !ops.forcePush.instance,
+      save: (on: boolean) => set.mutate({ forcePushAsk: on }),
+    },
+  ] as const;
+  return rows.map(({ key, choice, locked, save }) => {
+    const label = t(`approvalsLevel.${key}.label`);
+    return (
+      <div key={key} className="settings-row ac-actrow">
+        <div className="settings-row__text ac-actrow__text">
+          <span className="ac-hintline">
+            <label className="settings-row__label" htmlFor={`set-${key}-ask`}>
+              {label}
+            </label>
+            <InfoHint name={t("common.about", { label })} id={`set-${key}-ask-hint`}>
+              {t(`approvalsLevel.${key}.help`)}
+              {locked && ` ${t("approvalsLevel.forcePush.locked")}`}
+            </InfoHint>
+          </span>
+        </div>
+        <div className="settings-row__control">
+          <Switch
+            id={`set-${key}-ask`}
+            checked={choice.on}
+            onCheckedChange={save}
+            disabled={locked}
+            aria-describedby={`set-${key}-ask-hint`}
+          />
+        </div>
+      </div>
+    );
+  });
 }
