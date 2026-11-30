@@ -5,6 +5,7 @@ import {
   badActorRefusal,
   type CommandScope,
   deniedMessage,
+  envFileCall,
   forbiddenReason,
   inlineCodeCall,
   secretRead,
@@ -598,7 +599,9 @@ describe("runs outside a mission: only obvious harm is refused", () => {
     expect(reads("cat /proc/1/environ")).toBe(true);
     expect(reads("cat /etc/shadow")).toBe(true);
     expect(reads("cat ~/.s?h/id_*")).toBe(true);
-    expect(reads("cat .env*")).toBe(true);
+    // An env file is asked about, not refused: the wildcard reads as one too.
+    expect(reads("cat .env*")).toBe(false);
+    expect(envFileCall("Bash", { command: "cat .env*" }, scope)).toBe(true);
     expect(reads("cat 'C:\\Users\\ada\\.ssh\\id_rsa'")).toBe(true);
     expect(reads("ls -la .*")).toBe(false);
     expect(reads("grep -rn TODO *")).toBe(false);
@@ -800,13 +803,13 @@ describe("Claude Code's PowerShell tool, and any other of its tools that runs a 
 
   test("the checks before it read PowerShell's commands too: secrets, the deny list, and a mission's bound", () => {
     expect(secretRead("PowerShell", { command: "Write-Output $env:ANTHROPIC_API_KEY" }, scope)).toBe(true);
-    expect(secretRead("PowerShell", { command: "Get-Content .env" }, scope)).toBe(true);
+    expect(envFileCall("PowerShell", { command: "Get-Content .env" }, scope)).toBe(true);
     expect(secretRead("PowerShell", { command: "Get-ChildItem" }, scope)).toBe(false);
     // Its backslash separates a path, as Windows writes one; it escapes nothing.
-    expect(secretRead("PowerShell", { command: "Get-Content .\\.env" }, scope)).toBe(true);
-    expect(secretRead("PowerShell", { command: "type C:\\Users\\ada\\work\\.env" }, windowsFolders)).toBe(true);
-    expect(secretRead("PowerShell", { command: "Get-Content ..\\api\\.env.production" }, windowsFolders)).toBe(true);
-    expect(secretRead("PowerShell", { command: "Get-Content .\\.env.example" }, windowsFolders)).toBe(false);
+    expect(envFileCall("PowerShell", { command: "Get-Content .\\.env" }, scope)).toBe(true);
+    expect(envFileCall("PowerShell", { command: "type C:\\Users\\ada\\work\\.env" }, windowsFolders)).toBe(true);
+    expect(envFileCall("PowerShell", { command: "Get-Content ..\\api\\.env.production" }, windowsFolders)).toBe(true);
+    expect(envFileCall("PowerShell", { command: "Get-Content .\\.env.example" }, windowsFolders)).toBe(false);
     expect(secretRead("PowerShell", { command: "Get-Content .\\README.md" }, windowsFolders)).toBe(false);
     expect(deniedMessage("PowerShell", { command: "gh pr merge 12" })).toContain("This is a merge");
     // In a mission the judge never approves it alone, as with `powershell -Command`.

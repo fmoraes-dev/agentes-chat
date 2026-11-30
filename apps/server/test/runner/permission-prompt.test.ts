@@ -546,13 +546,19 @@ test("every profile: secrets and normalized deny-list commands are refused at on
   for (const call of [
     bash("cat ~/.ssh/id_rsa"),
     { tool_name: "Read", input: { file_path: "/Users/w/.aws/credentials" } },
-    { tool_name: "Grep", input: { pattern: "KEY", glob: "**/.env" } },
+    { tool_name: "Grep", input: { pattern: "KEY", glob: "**/*.pem" } },
     bash("gh -R acme/web pr merge 1"),
     bash("gh auth token"),
   ]) {
     const s = server([{ behavior: "allow" }]);
     expect(await permissionPrompt(call, s.call, { ...instant, scope })).toMatchObject({ behavior: "deny" });
     toldOnly(s.calls);
+  }
+  // An env file is no refusal: the computer decides nothing alone, so the server is asked (a card, every time).
+  for (const call of [bash("cat .env"), { tool_name: "Read", input: { file_path: "/w/dev/app/.env.local" } }]) {
+    const asked = server([{ behavior: "deny", message: "asked" }]);
+    expect(await permissionPrompt(call, asked.call, { ...instant, scope })).toMatchObject({ behavior: "deny" });
+    expect(asked.calls).toHaveLength(1);
   }
   // A push that waits for a person is refused here with how to ask, as before.
   const push = server([{ behavior: "allow" }]);
