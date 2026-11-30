@@ -1228,6 +1228,8 @@ describe("force push of an own branch (FORCE_PUSH_ASK)", () => {
   async function rigged(on: boolean, ref = OWN) {
     setForcePushAsk(on);
     const w = await world(undefined, fakeGitHub({ branches: { "ana/fix": {} } }));
+    // The server only unlocks the switch: the workspace's administrator turns it on.
+    if (on) await setSensitiveOperations(f.db, f.owner.id, f.org.id, { forcePushAsk: true });
     const t = await toolsOf(w);
     const a = commitObject([], "base");
     const b = commitObject([a.oid], "fix");
@@ -1395,11 +1397,31 @@ describe("force push of an own branch (FORCE_PUSH_ASK)", () => {
     expect(off).toContain("not a fast-forward (force pushes are not allowed)");
     expect(off).not.toContain("request_force_push");
     expect(receivePacks(w)).toBe(0);
-    // Following the server again (which allows it): offered, and the approval still within its 15 minutes goes once.
-    await setSensitiveOperations(f.db, f.owner.id, f.org.id, { forcePushAsk: null });
+    // Turned on again: offered, and the approval still within its 15 minutes goes once (turning it off only
+    // stopped it being read: nothing was spent or deleted).
+    await setSensitiveOperations(f.db, f.owner.id, f.org.id, { forcePushAsk: true });
     expect(await offered()).toContain("request_force_push");
     expect(await force()).toContain("unpack ok");
     expect((await audits("git.force_push")).map((a) => a.details.approvalId)).toEqual([request.id]);
+  });
+
+  test("unlocked is not on: a workspace that never touched the switch has no tool and upstream's refusal; locked again, off at once", async () => {
+    const { w, t, force } = await rigged(false);
+    setForcePushAsk(true);
+    const offered = async () => (await t.gateway.list(t.ctx)).map((tool) => tool.name);
+    expect(await offered()).not.toContain("request_force_push");
+    const refused = await force();
+    expect(refused).toContain("not a fast-forward (force pushes are not allowed)");
+    expect(refused).not.toContain("request_force_push");
+    expect(receivePacks(w)).toBe(0);
+    // Turned on, then the server stops unlocking: nothing is offered or read, though the switch stays stored on.
+    await setSensitiveOperations(f.db, f.owner.id, f.org.id, { forcePushAsk: true });
+    expect(await offered()).toContain("request_force_push");
+    setForcePushAsk(false);
+    expect(await offered()).not.toContain("request_force_push");
+    expect(await force()).toContain("not a fast-forward (force pushes are not allowed)");
+    setForcePushAsk(true);
+    expect(await offered()).toContain("request_force_push");
   });
 
   test("on: a push of two branches, one without an approval, is refused whole and spends nothing", async () => {
@@ -1439,6 +1461,7 @@ describe("branches an agent created under FORCE_PUSH_BRANCHES", () => {
     setForcePushAsk(true);
     setForcePushBranches(patterns);
     const w = await world(undefined, fakeGitHub({ branches: { "feature/theirs": {} }, ...fake }));
+    await setSensitiveOperations(f.db, f.owner.id, f.org.id, { forcePushAsk: true });
     const t = await toolsOf(w);
     const base = commitObject([], "base");
     const work = commitObject([base.oid], "work");
@@ -1484,6 +1507,16 @@ describe("branches an agent created under FORCE_PUSH_BRANCHES", () => {
       expect(receivePacks(w)).toBe(0);
       await f.close();
       f = undefined as unknown as Fixture;
+    }
+  });
+
+  test("the patterns follow the workspace's switch: unlocked but never touched, or turned off, only agentes/<handle>/…", async () => {
+    const { push, base, work } = await rigged();
+    const refused = "agents create only branches agentes/dev/…";
+    for (const on of [false, true, false]) {
+      await setSensitiveOperations(f.db, f.owner.id, f.org.id, { forcePushAsk: on });
+      const out = await push(FEATURE, ZERO_OID, work, base, work);
+      expect(out.includes(refused)).toBe(!on);
     }
   });
 
