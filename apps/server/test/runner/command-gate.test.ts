@@ -318,10 +318,21 @@ test.skipIf(!hasGit)(
     // A force push to another branch goes on to the proxy, which decides it: the proxy of the server this computer
     // is paired with. A proxy-shaped URL on any other host proves nothing, and an unpinned computer trusts none.
     expect(await hold("git push --force origin cursor/pap-582-fix", work)).toMatchObject({ never: false });
-    pinHub("not-ours.example");
+    pinHub("https://not-ours.example");
     expect(await hold("git push --force origin cursor/pap-582-fix", work)).toMatchObject({ never: false });
-    pinHub("agentes.test");
+    // The pin is the whole origin: the same host on another port or scheme is another server.
+    pinHub("https://agentes.test:8443");
+    expect(await hold("git push --force origin cursor/pap-582-fix", work)).toMatchObject({ never: false });
+    pinHub("http://agentes.test");
+    expect(await hold("git push --force origin cursor/pap-582-fix", work)).toMatchObject({ never: false });
+    pinHub("https://agentes.test");
     expect(await hold("git push --force origin cursor/pap-582-fix", work)).toBeNull();
+    // The default port is the same origin; a userinfo trick moves the host, so it is not ours.
+    pinHub("https://agentes.test:443/");
+    expect(await hold("git push --force origin cursor/pap-582-fix", work)).toBeNull();
+    git("remote", "set-url", "--push", "origin", PROXY.replace("agentes.test", "agentes.test@not-ours.example"));
+    expect(await hold("git push --force origin cursor/pap-582-fix", work)).toMatchObject({ never: false });
+    git("remote", "set-url", "--push", "origin", PROXY);
     // A script it runs: the delete in it outranks a push a person could approve on the command line.
     mkdirSync(path.join(work, ".agentes"));
     writeFileSync(path.join(work, ".agentes", "clean.sh"), "git push origin --delete old\n");
