@@ -4217,6 +4217,37 @@ export function useSetWorkspaceApprovalsLevel(orgId: string) {
   });
 }
 
+/** Sets what the workspace chooses for env files and force pushes (ADR 0173 addendum): the switches move at once. */
+export function useSetSensitiveOperations(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { envFilesAsk?: boolean | null; forcePushAsk?: boolean | null }) =>
+      api.orgs.setSensitiveOperations(orgId, input),
+    // As the server works them out: the workspace's choice, else the server's; force pushes only where the server allows.
+    ...optimistic(
+      qc,
+      ({ envFilesAsk, forcePushAsk }: { envFilesAsk?: boolean | null; forcePushAsk?: boolean | null }) => [
+        edit<OrgSettings>(keys.settings(orgId), (s) => {
+          if (!s.sensitiveOperations) return s;
+          const { envFiles, forcePush } = s.sensitiveOperations;
+          const env =
+            envFilesAsk === undefined
+              ? envFiles
+              : { ...envFiles, own: envFilesAsk, on: envFilesAsk ?? envFiles.instance };
+          const force =
+            forcePushAsk === undefined
+              ? forcePush
+              : { ...forcePush, own: forcePushAsk, on: forcePush.instance && (forcePushAsk ?? true) };
+          return { ...s, sensitiveOperations: { envFiles: env, forcePush: force } };
+        }),
+      ],
+    ),
+    onSuccess: (sensitiveOperations) =>
+      qc.setQueryData<OrgSettings>(keys.settings(orgId), (s) => (s ? { ...s, sensitiveOperations } : s)),
+  });
+}
+
 /** A change of when an agent asks: its own level, or with `everyAgent` the workspace's for every agent. */
 export interface WhenAsksChange {
   agentId: string;

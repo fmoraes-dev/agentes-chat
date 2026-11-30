@@ -4347,7 +4347,16 @@
     "workspaceHelp": "Cada agente sigue esta elección hasta que alguien cambie la suya en la página del agente.",
     "ownAgents_one": "{{count}} agente tiene su propia elección y no cambia.",
     "ownAgents_many": "{{count}} agentes tienen su propia elección y no cambian.",
-    "ownAgents_other": "{{count}} agentes tienen su propia elección y no cambian."
+    "ownAgents_other": "{{count}} agentes tienen su propia elección y no cambian.",
+    "envFiles": {
+      "label": "Archivos .env: preguntar siempre",
+      "help": "Un archivo .env de un proyecto pregunta a una persona cada vez, en lugar de rechazarse como una clave. Desactivado, los agentes no pueden leerlo ni escribirlo. Esta elección tiene prioridad sobre el valor predeterminado del servidor."
+    },
+    "forcePush": {
+      "label": "Force push: preguntar siempre",
+      "help": "Un agente puede pedir hacer un force push en su propia rama a través del proxy de git, y una persona aprueba cada push. «No preguntar nunca» y «Aprobar siempre» no lo omiten. Las demás ramas siguen rechazadas.",
+      "locked": "El force push está desactivado aquí para todos los espacios de trabajo, así que esta opción no se puede activar."
+    }
   },
   "brakes": {
     "title": "Trabajo que nadie pidió",
@@ -17507,7 +17516,8 @@
       "notRequester": "Solo quien lo pidió puede enviarlo."
     },
     "approval": {
-      "alwaysUnavailable": "Este pedido no se puede aprobar para siempre. Aprueba solo este."
+      "alwaysUnavailable": "Este pedido no se puede aprobar para siempre. Aprueba solo este.",
+      "forcePushLocked": "El force push está desactivado aquí."
     },
     "mail": {
       "accountNotFound": "Este buzón ya no está conectado. Conéctalo de nuevo en Conectores.",
@@ -19390,6 +19400,7 @@
     "change": {
       "mergedWithoutAsking": "Hizo merge en {{repo}} sin preguntar",
       "accentChanged": "Cambió el color de acento del espacio de trabajo",
+      "sensitiveOperations": "Cambió lo que pregunta a una persona en archivos .env y force push",
       "pattern": "{{verb}} {{area}}",
       "approval": {
         "approved": "Aprobó una solicitud",

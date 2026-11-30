@@ -4356,7 +4356,16 @@
     "workspaceHelp": "Chaque agent suit ce choix jusqu’à ce que quelqu’un change le sien sur la page de l’agent.",
     "ownAgents_one": "{{count}} agent a son propre choix et ne change pas.",
     "ownAgents_many": "{{count}} agents ont leur propre choix et ne changent pas.",
-    "ownAgents_other": "{{count}} agents ont leur propre choix et ne changent pas."
+    "ownAgents_other": "{{count}} agents ont leur propre choix et ne changent pas.",
+    "envFiles": {
+      "label": "Fichiers .env : toujours demander",
+      "help": "Le fichier .env d’un projet demande à une personne à chaque fois, au lieu d’être refusé comme une clé. Désactivé, les agents ne peuvent ni le lire ni y écrire. Ce choix l’emporte sur la valeur par défaut du serveur."
+    },
+    "forcePush": {
+      "label": "Force push : toujours demander",
+      "help": "Un agent peut demander à faire un force push sur sa propre branche via le proxy git, et une personne approuve chaque push. « Ne jamais demander » et « Toujours approuver » n’y changent rien. Les autres branches restent refusées.",
+      "locked": "Le force push est désactivé ici pour tous les espaces de travail, cette option ne peut donc pas être activée."
+    }
   },
   "brakes": {
     "title": "Travail que personne n'a demandé",
@@ -17586,7 +17595,8 @@
       "notRequester": "Seule la personne qui l'a demandé peut l'envoyer."
     },
     "approval": {
-      "alwaysUnavailable": "Cette demande ne peut pas être approuvée définitivement. Approuvez seulement celle-ci."
+      "alwaysUnavailable": "Cette demande ne peut pas être approuvée définitivement. Approuvez seulement celle-ci.",
+      "forcePushLocked": "Le force push est désactivé ici."
     },
     "mail": {
       "accountNotFound": "Cette boîte mail n'est plus connectée. Reconnectez-la dans Connecteurs.",
@@ -19469,6 +19479,7 @@
     "change": {
       "mergedWithoutAsking": "A mergé dans {{repo}} sans demander",
       "accentChanged": "A changé la couleur d’accent de l’espace de travail",
+      "sensitiveOperations": "A modifié ce qui demande à une personne pour les fichiers .env et le force push",
       "pattern": "{{verb}} {{area}}",
       "approval": {
         "approved": "A approuvé une demande",

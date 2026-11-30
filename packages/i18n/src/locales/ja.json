@@ -4011,7 +4011,16 @@
     "edit": "変更",
     "workspaceLead": "エージェントが動く前に人へ確認するタイミング。",
     "workspaceHelp": "各エージェントは、誰かがエージェントのページで個別に変更するまでこの設定に従います。",
-    "ownAgents_other": "{{count}} 件のエージェントは個別の設定があり、変わりません。"
+    "ownAgents_other": "{{count}} 件のエージェントは個別の設定があり、変わりません。",
+    "envFiles": {
+      "label": "Envファイル：常に確認する",
+      "help": "プロジェクトの .env ファイルは、キーのように拒否されるのではなく、そのたびに人に確認します。オフにすると、エージェントは読むことも書くこともできません。この選択はサーバーの既定値より優先されます。"
+    },
+    "forcePush": {
+      "label": "Force push：常に確認する",
+      "help": "エージェントは git プロキシ経由で自分のブランチへの force push を依頼でき、人が push ごとに承認します。「確認しない」や「常に承認」でも省略されません。ほかのブランチは引き続き拒否されます。",
+      "locked": "ここではすべてのワークスペースで force push がオフになっているため、この設定はオンにできません。"
+    }
   },
   "brakes": {
     "title": "誰も頼んでいない作業",
@@ -16369,7 +16378,8 @@
       "notRequester": "送信できるのは、依頼した人だけです。"
     },
     "approval": {
-      "alwaysUnavailable": "このリクエストは常に承認することはできません。今回だけ承認してください。"
+      "alwaysUnavailable": "このリクエストは常に承認することはできません。今回だけ承認してください。",
+      "forcePushLocked": "ここでは force push がオフになっています。"
     },
     "mail": {
       "accountNotFound": "このメールボックスはもう接続されていません。コネクタでもう一度接続してください。",
@@ -18202,6 +18212,7 @@
     "change": {
       "mergedWithoutAsking": "{{repo}}で確認なしでマージしました",
       "accentChanged": "ワークスペースのアクセントカラーを変更",
+      "sensitiveOperations": "Envファイルと force push で人に確認する設定を変更",
       "pattern": "{{verb}}: {{area}}",
       "approval": {
         "approved": "リクエストを承認",

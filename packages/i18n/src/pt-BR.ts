@@ -4554,6 +4554,16 @@ export const ptBR = {
     workspaceHelp: "Cada agente segue esta escolha até alguém mudar a dele na página do agente.",
     ownAgents_one: "{{count}} agente tem a própria escolha e não muda.",
     ownAgents_other: "{{count}} agentes têm a própria escolha e não mudam.",
+    /** Configurações → Aprovações, abaixo do nível do workspace: arquivos .env e force push, cada um um interruptor (adendo da ADR 0173). */
+    envFiles: {
+      label: "Arquivos .env: perguntar sempre",
+      help: "Um arquivo .env de um projeto pergunta a uma pessoa toda vez, em vez de ser recusado como uma chave. Desligado, os agentes não leem nem escrevem nele. Esta escolha vale mais que o padrão do servidor.",
+    },
+    forcePush: {
+      label: "Force push: perguntar sempre",
+      help: 'Um agente pode pedir para fazer force push na própria branch pelo proxy do git, e uma pessoa aprova cada push. "Nunca perguntar" e "Aprovar sempre" não dispensam. As outras branches continuam recusadas.',
+      locked: "O force push está desligado aqui para todos os workspaces, então esta opção não pode ser ligada.",
+    },
   },
   /** Configurações do agente: o que ele pode começar sem ninguém pedir diretamente, e quais agentes pode chamar (ADR 0131). */
   brakes: {
@@ -17611,6 +17621,7 @@ export const ptBR = {
     },
     approval: {
       alwaysUnavailable: "Este pedido não pode ser aprovado para sempre. Aprove só este.",
+      forcePushLocked: "O force push está desligado aqui.",
     },
     mail: {
       accountNotFound: "Esta caixa de email não está mais conectada. Conecte de novo em Conectores.",
@@ -19565,6 +19576,7 @@ export const ptBR = {
     change: {
       mergedWithoutAsking: "Fez o merge em {{repo}} sem perguntar",
       accentChanged: "Mudou a cor de destaque do workspace",
+      sensitiveOperations: "Mudou o que pergunta a uma pessoa em arquivos .env e force push",
       pattern: "{{verb}} {{area}}",
       approval: {
         approved: "Aprovou um pedido",

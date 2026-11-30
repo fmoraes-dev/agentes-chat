@@ -4200,7 +4200,16 @@
     "workspaceLead": "Wann die Agenten vor dem Handeln eine Person fragen.",
     "workspaceHelp": "Jeder Agent folgt dieser Wahl, bis jemand seine eigene auf der Seite des Agenten ändert.",
     "ownAgents_one": "{{count}} Agent hat eine eigene Wahl und ändert sich nicht.",
-    "ownAgents_other": "{{count}} Agenten haben eine eigene Wahl und ändern sich nicht."
+    "ownAgents_other": "{{count}} Agenten haben eine eigene Wahl und ändern sich nicht.",
+    "envFiles": {
+      "label": "Env-Dateien: immer fragen",
+      "help": "Eine .env-Datei eines Projekts fragt jedes Mal eine Person, statt wie ein Schlüssel abgelehnt zu werden. Aus: Agenten können sie weder lesen noch schreiben. Diese Wahl geht vor dem Standard des Servers."
+    },
+    "forcePush": {
+      "label": "Force-Push: immer fragen",
+      "help": "Ein Agent kann über den Git-Proxy darum bitten, auf seinem eigenen Branch einen Force-Push zu machen, und eine Person gibt jeden Push frei. „Nie fragen“ und „Immer freigeben“ überspringen das nicht. Andere Branches bleiben abgelehnt.",
+      "locked": "Force-Push ist hier für alle Workspaces ausgeschaltet, deshalb lässt sich das nicht einschalten."
+    }
   },
   "brakes": {
     "title": "Arbeit, um die niemand gebeten hat",
@@ -17008,7 +17017,8 @@
       "notRequester": "Nur wer darum gebeten hat, kann es senden."
     },
     "approval": {
-      "alwaysUnavailable": "Diese Anfrage kann nicht dauerhaft freigegeben werden. Gib nur diese eine frei."
+      "alwaysUnavailable": "Diese Anfrage kann nicht dauerhaft freigegeben werden. Gib nur diese eine frei.",
+      "forcePushLocked": "Force-Push ist hier ausgeschaltet."
     },
     "mail": {
       "accountNotFound": "Dieses Postfach ist nicht mehr verbunden. Verbinde es unter Konnektoren erneut.",
@@ -18866,6 +18876,7 @@
     "change": {
       "mergedWithoutAsking": "In {{repo}} ohne Nachfrage gemergt",
       "accentChanged": "Hat die Akzentfarbe des Workspace geändert",
+      "sensitiveOperations": "Hat geändert, was bei Env-Dateien und Force-Push eine Person fragt",
       "pattern": "{{verb}}: {{area}}",
       "approval": {
         "approved": "Hat eine Anfrage freigegeben",

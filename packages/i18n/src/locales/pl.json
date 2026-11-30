@@ -4515,7 +4515,16 @@
     "ownAgents_one": "{{count}} agent ma własny wybór i się nie zmieni.",
     "ownAgents_few": "{{count}} agenci mają własny wybór i się nie zmienią.",
     "ownAgents_many": "{{count}} agentów ma własny wybór i się nie zmieni.",
-    "ownAgents_other": "{{count}} agenta ma własny wybór i się nie zmieni."
+    "ownAgents_other": "{{count}} agenta ma własny wybór i się nie zmieni.",
+    "envFiles": {
+      "label": "Pliki .env: zawsze pytaj",
+      "help": "Plik .env projektu za każdym razem pyta osobę, zamiast być odrzucany jak klucz. Po wyłączeniu agenci nie mogą go ani czytać, ani zapisywać. Ten wybór ma pierwszeństwo przed ustawieniem domyślnym serwera."
+    },
+    "forcePush": {
+      "label": "Force push: zawsze pytaj",
+      "help": "Agent może poprosić o force push na własnej gałęzi przez proxy git, a osoba zatwierdza każdy push. „Nigdy nie pytaj” i „Zawsze zatwierdzaj” tego nie pomijają. Pozostałe gałęzie nadal są odrzucane.",
+      "locked": "Force push jest tu wyłączony dla wszystkich przestrzeni roboczych, więc tej opcji nie można włączyć."
+    }
   },
   "brakes": {
     "title": "Praca, o którą nikt nie prosił",
@@ -18183,7 +18192,8 @@
       "notRequester": "Wysłać może tylko osoba, która o to prosiła."
     },
     "approval": {
-      "alwaysUnavailable": "Tej prośby nie można zatwierdzić na stałe. Zatwierdź tylko tę jedną."
+      "alwaysUnavailable": "Tej prośby nie można zatwierdzić na stałe. Zatwierdź tylko tę jedną.",
+      "forcePushLocked": "Force push jest tu wyłączony."
     },
     "mail": {
       "accountNotFound": "Ta skrzynka pocztowa nie jest już połączona. Połącz ją ponownie w Konektorach.",
@@ -20092,6 +20102,7 @@
     "change": {
       "mergedWithoutAsking": "Scalono w {{repo}} bez pytania",
       "accentChanged": "Zmieniono kolor akcentu przestrzeni roboczej",
+      "sensitiveOperations": "Zmieniono to, o co pytana jest osoba przy plikach .env i force push",
       "pattern": "{{verb}} {{area}}",
       "approval": {
         "approved": "Zatwierdzono prośbę",
