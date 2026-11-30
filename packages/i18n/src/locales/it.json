@@ -4211,12 +4211,13 @@
     "ownAgents_other": "{{count}} agenti hanno una scelta propria e non cambiano.",
     "envFiles": {
       "label": "File .env: chiedere sempre",
-      "help": "Il file .env di un progetto chiede a una persona ogni volta. Disattivato, valgono le regole originali: un comando che lo nomina viene rifiutato come una chiave e gli strumenti per i file non chiedono. Questa scelta prevale sul valore predefinito del server."
+      "help": "Attivato, il file .env di un progetto chiede a una persona ogni volta. Disattivato (predefinito), valgono le regole originali: un comando che lo nomina viene rifiutato come una chiave, ma gli strumenti per i file non chiedono, quindi disattivato non protegge i segreti.",
+      "locked": "Qui non è offerto, quindi valgono le regole originali e non può essere attivato. Una scelta salvata in precedenza torna valida se viene offerto."
     },
     "forcePush": {
       "label": "Force push: chiedere sempre",
-      "help": "Un agente può chiedere di fare un force push sul proprio branch tramite il proxy git, e una persona approva ogni push. «Non chiedere mai» e «Approva sempre» non lo saltano. Gli altri branch restano rifiutati.",
-      "locked": "Il force push è disattivato qui per tutti gli spazi di lavoro, quindi questa opzione non può essere attivata."
+      "help": "Un agente può chiedere di fare un force push sul proprio branch tramite il proxy git, e una persona approva ogni push. Disattivato, un push deve essere un fast-forward, e disattivarlo ferma anche un’approvazione non ancora usata. «Non chiedere mai» e «Approva sempre» non lo saltano. Gli altri branch restano rifiutati.",
+      "locked": "Il force push è disattivato qui, quindi questa opzione non può essere attivata. Una scelta salvata in precedenza torna valida se viene attivato."
     }
   },
   "brakes": {
@@ -17175,7 +17176,8 @@
     },
     "approval": {
       "alwaysUnavailable": "Questa richiesta non può essere approvata per sempre. Approva solo questa.",
-      "forcePushLocked": "Il force push è disattivato qui."
+      "forcePushLocked": "Il force push è disattivato qui.",
+      "envFilesLocked": "Chiedere conferma per i file .env non è disponibile qui."
     },
     "mail": {
       "accountNotFound": "Questa casella di posta non è più collegata. Ricollegala in Connettori.",

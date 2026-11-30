@@ -772,7 +772,7 @@ export interface ApiClient {
     /** Env files and force pushes: names only what changes; null follows the server. Force push on is refused while the server refuses it. */
     setSensitiveOperations(
       orgId: string,
-      input: { envFilesAsk?: boolean | null; forcePushAsk?: boolean | null },
+      input: { envFilesAsk?: boolean; forcePushAsk?: boolean },
     ): Promise<SensitiveOperations>;
     overview(orgId: string): Promise<OrgOverview>;
     /** Members with presence. */

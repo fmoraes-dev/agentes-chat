@@ -204,7 +204,8 @@ export function WorkspaceApprovalsRow() {
 /**
  * Settings → Aprovações, under the workspace's level (ADR 0173 addendum, ADR 0024 addendum): whether an env file and
  * a force push ask a person every time, each its own switch, for owners and administrators (the server's
- * `setSensitiveOperations` checks the same). A server that refuses force pushes locks that switch off and says why.
+ * `setSensitiveOperations` checks the same). The switch is the whole gate: on or off at any time. A server that
+ * doesn't unlock one (`ENV_FILES_ASK`, `FORCE_PUSH_ASK`) shows it off and disabled, and says why.
  */
 export function SensitiveOperationsRows() {
   const { t } = useTranslation();
@@ -215,15 +216,11 @@ export function SensitiveOperationsRows() {
   // An older server doesn't say: nothing to switch.
   if (!can(org, "administrator") || !ops) return null;
   const rows = [
-    { key: "envFiles", choice: ops.envFiles, locked: false, save: (on: boolean) => set.mutate({ envFilesAsk: on }) },
-    {
-      key: "forcePush",
-      choice: ops.forcePush,
-      locked: !ops.forcePush.instance,
-      save: (on: boolean) => set.mutate({ forcePushAsk: on }),
-    },
+    { key: "envFiles", choice: ops.envFiles, save: (on: boolean) => set.mutate({ envFilesAsk: on }) },
+    { key: "forcePush", choice: ops.forcePush, save: (on: boolean) => set.mutate({ forcePushAsk: on }) },
   ] as const;
-  return rows.map(({ key, choice, locked, save }) => {
+  return rows.map(({ key, choice, save }) => {
+    const locked = !choice.instance;
     const label = t(`approvalsLevel.${key}.label`);
     return (
       <div key={key} className="settings-row ac-actrow">
@@ -234,7 +231,7 @@ export function SensitiveOperationsRows() {
             </label>
             <InfoHint name={t("common.about", { label })} id={`set-${key}-ask-hint`}>
               {t(`approvalsLevel.${key}.help`)}
-              {locked && ` ${t("approvalsLevel.forcePush.locked")}`}
+              {locked && ` ${t(`approvalsLevel.${key}.locked`)}`}
             </InfoHint>
           </span>
         </div>

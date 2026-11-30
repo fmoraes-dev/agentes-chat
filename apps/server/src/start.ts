@@ -169,9 +169,9 @@ export function applyBootSwitches(config: Config, log?: Logger) {
   // Where each workspace gets its own computer, the computers people bring are targets, never agents' homes.
   setWorkspaceComputers(config.MACHINE_PROVISIONING === "external");
   setScreenJudgments(config.SCREEN_JUDGMENTS, config.SCREEN_JUDGMENTS_ORGS, log);
-  // An env file asks a person each time, or is refused as a key is (ADR 0173 addendum).
+  // Unlocks the workspaces' switch for asking about env files; off, they are refused as a key is (ADR 0173 addendum).
   setEnvFilesAsk(config.ENV_FILES_ASK);
-  // An agent's own branch may be force-pushed with a person's approval each time, or never (ADR 0024 addendum).
+  // Unlocks the workspaces' switch for force-pushing an agent's own branch with a person's approval each time (ADR 0024 addendum).
   setForcePushAsk(config.FORCE_PUSH_ASK);
   // And the folders besides agentes/<handle>/ whose branches an agent created, asked for the same way.
   setForcePushBranches(config.FORCE_PUSH_BRANCHES);

@@ -9953,16 +9953,19 @@
     "value": "Env files: always ask"
   },
   "approvalsLevel.envFiles.help": {
-    "value": "A project's .env file asks a person every time. Off, the original rules apply: a command that names it is refused like a key, and the file tools don't ask. This choice wins over the server's default."
+    "value": "On, a project's .env file asks a person every time. Off (the default), the original rules apply: a command that names it is refused like a key, but the file tools don't ask, so off is not a protection for secrets."
+  },
+  "approvalsLevel.envFiles.locked": {
+    "value": "This isn't offered here, so the original rules apply and it can't be switched on. A choice saved earlier applies again if it is offered."
   },
   "approvalsLevel.forcePush.label": {
     "value": "Force push: always ask"
   },
   "approvalsLevel.forcePush.help": {
-    "value": "An agent can ask to force-push its own branch through the git proxy, and a person approves each push. \"Never ask\" and \"Always approve\" don't skip it. Other branches stay refused."
+    "value": "An agent can ask to force-push its own branch through the git proxy, and a person approves each push. Off, a push must be a fast-forward, and turning it off also stops an approval not yet used. \"Never ask\" and \"Always approve\" don't skip it. Other branches stay refused."
   },
   "approvalsLevel.forcePush.locked": {
-    "value": "Force pushes are turned off here for every workspace, so this can't be switched on."
+    "value": "Force pushes are turned off here, so this can't be switched on. A choice saved earlier applies again if they are turned on."
   },
   "brakes.title": {
     "value": "Work nobody asked for"
@@ -40685,6 +40688,9 @@
   },
   "errors.approval.forcePushLocked": {
     "value": "Force pushes are turned off here."
+  },
+  "errors.approval.envFilesLocked": {
+    "value": "Asking for env files isn't available here."
   },
   "errors.mail.accountNotFound": {
     "value": "This mailbox is no longer connected. Connect it again in Connectors."
