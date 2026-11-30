@@ -462,6 +462,16 @@ export const organizationSettings = pgTable("organization_settings", {
    */
   approvalsLevel: text().$type<"always" | "risky" | "never">().notNull().default("risky"),
   /**
+   * Whether a project's env file asks a person every time (true) or is refused like a key (false) in this workspace
+   * (ADR 0173 addendum). Null follows the server's `ENV_FILES_ASK`; a value here wins over it, both ways.
+   */
+  envFilesAsk: boolean(),
+  /**
+   * Whether an agent may ask to force-push its own branch (ADR 0024 addendum). Null follows the server's
+   * `FORCE_PUSH_ASK`; false turns it off here. True never reaches past a server that refuses it.
+   */
+  forcePushAsk: boolean(),
+  /**
    * People's computers may help when the workspace's computer is full or away, each as its owner allows
    * (`machines.spill_own`, ADR 0233). An admin turns it off for everyone; on without a row.
    */
