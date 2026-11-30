@@ -17,7 +17,7 @@ import {
   branchBlock,
   branchTrail,
   claimForcePush,
-  deletionCount,
+  deletionGeneration,
   forcePushGrants,
   githubToken,
   guardedWhenMissing,
@@ -504,7 +504,7 @@ async function proxyGit(
   const patterned = new Map<string, { branch: string; cmd: RefCommand }>();
   /** The new branches among them: nothing to ask, written down as created once the host says they landed. */
   const creating = new Set<string>();
-  /** The deletions of each new branch counted before its push goes up: a creation read after a later deletion is stale. */
+  /** Each new branch's generation (`deletionGeneration`), read before its push goes up: a deletion since makes the creation stale. */
   const generations: Record<string, number> = {};
   for (const cmd of request.commands) {
     const verdict = refRule(cmd, agent.handle, agent.previousHandles, host.id, patterns);
@@ -552,7 +552,7 @@ async function proxyGit(
       if (cmd.oldOid === ZERO_OID) {
         if (fits && block === "missing" && facts && !guardedWhenMissing(facts, branch)) {
           creating.add(ref);
-          generations[ref] = await deletionCount(
+          generations[ref] = await deletionGeneration(
             deps.db,
             { orgId: claims.orgId, connectionId: connection.id, repo: repoName },
             ref,
