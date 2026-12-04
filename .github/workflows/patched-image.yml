@@ -1,0 +1,147 @@
+name: Patched image
+
+# Fork-only build of the v0.1.25 patches: the project's own Dockerfile, built whole on a GitHub-hosted runner.
+# Lives only on the integration branch release/v0.1.25-fmoraes (v0.1.25 + each topic branch). Runs by hand from a
+# release/** branch (Actions > Run workflow) and on a `v*-fmoraes.*` tag. Nothing else on this branch runs: the
+# upstream workflows are deleted from it, so the tag cannot start a release, a signing job or a cloud call.
+#
+# 1. gate: the patched tree installs from the lockfile, every package typechecks (apps/web included, as upstream
+#    does it) and the tests around the changed files pass.
+# 2. image: the Dockerfile builds for linux/amd64 (install, web build, runner bundle, as upstream's image does,
+#    with no build arguments) and is pushed to ghcr only if the gate passed. A version tag is written once: a
+#    rerun finds it and pushes nothing.
+#
+# A new patch version is a new commit that changes VERSION below, and a new tag of the same name.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*-fmoraes.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: patched-image
+  cancel-in-progress: false
+
+env:
+  VERSION: v0.1.25-fmoraes.1
+  IMAGE: ghcr.io/fmoraes-dev/agentes
+  BASE_NAME: docker.io/oven/bun:1.4.4
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gate:
+    name: Gate (install, typecheck, tests)
+    if: github.ref_type == 'tag' || startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tag matches the version
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "$VERSION"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      # Upstream's loop: one package at a time, each within 5 minutes, so a hang is named instead of timing out the job.
+      - name: Typecheck every package
+        run: |
+          set +e
+          status=0
+          for dir in $(git ls-files '*/package.json' | xargs -n1 dirname | sort); do
+            jq -e '.scripts.typecheck' "$dir/package.json" >/dev/null || continue
+            start=$(date +%s)
+            (cd "$dir" && timeout 300 bun run typecheck) > typecheck-one.log 2>&1
+            code=$?
+            cat typecheck-one.log
+            echo "$dir: $(( $(date +%s) - start ))s, exit $code" | tee -a typecheck-times.log
+            if [ "$code" -ne 0 ]; then
+              echo "::error::Typecheck failed in $dir (exit $code; 124 = over 5 minutes)"
+              status=1
+            fi
+          done
+          { echo '### Typecheck per package'; echo '```'; cat typecheck-times.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      # The account-order test and the engine tests that import its file.
+      - name: Account-order tests
+        run: |
+          bun test apps/server/test/account-order.test.ts \
+            packages/engine/test/machine-accounts.test.ts packages/engine/test/plan-recheck.test.ts \
+            packages/engine/test/brain-antigravity.test.ts packages/engine/test/brain-cursor.test.ts \
+            packages/engine/test/brain-grok.test.ts packages/engine/test/brain-opencode.test.ts
+      # The env-file approval: the policy, its bad-actor corpus, the approval level, the sandbox and mission paths,
+      # and the runner tests whose expectations the change touched.
+      - name: Env approval tests
+        run: |
+          bun test packages/adapters/test/command-policy.test.ts packages/adapters/test/bad-actor.test.ts \
+            packages/engine/test/approvals-level.test.ts packages/engine/test/sandbox.test.ts \
+            packages/engine/test/missions.test.ts \
+            apps/server/test/runner/brain.test.ts apps/server/test/runner/delegated-tools.test.ts \
+            apps/server/test/runner/mission-runner.test.ts apps/server/test/runner/permission-prompt.test.ts
+      # The per-workspace switches for env files and force push: the setting and its migration, the git proxy and its
+      # branch patterns, the runner's command gate, the config schema, the Settings screen and the strings it reads.
+      - name: Approvals switch tests
+        run: |
+          bun test packages/engine/test/sensitive-operations.test.ts apps/server/test/sensitive-operations.test.ts \
+            packages/engine/test/git.test.ts packages/engine/test/git-hosts.test.ts \
+            packages/engine/test/bridge.test.ts packages/engine/test/computer-sentence.test.ts \
+            apps/server/test/runner/command-gate.test.ts packages/config/src/index.test.ts \
+            apps/web/test/change-when-asks.test.tsx apps/web/test/i18n-guard.test.ts apps/web/test/i18n-locale.test.ts \
+            packages/i18n
+      # The fork's migration moved behind upstream's 0392: fresh database, and one migrated by the v0.1.19 build.
+      - name: Migration tests
+        run: bun test packages/db/test/migration-carried.test.ts packages/db/test/migration-guard.test.ts
+
+  image:
+    name: Image (full build, amd64)
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Version tag is free
+        id: free
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "::notice::$IMAGE:$VERSION already exists; not rebuilt. Bump VERSION for a new patch."
+            echo "free=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "free=true" >> "$GITHUB_OUTPUT"
+          fi
+      # provenance off: the pushed digest is the image's own manifest, one digest to pin and to compare.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
+        if: steps.free.outputs.free == 'true'
+        with:
+          context: .
+          platforms: linux/amd64
+          provenance: false
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          labels: |
+            org.opencontainers.image.title=agentes (patched)
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.base.name=${{ env.BASE_NAME }}
+      - name: Digest
+        if: steps.free.outputs.free == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          echo "Pushed $IMAGE:$VERSION@$DIGEST"
+          { echo '### Pushed'; echo "\`$IMAGE:$VERSION@$DIGEST\`"; } >> "$GITHUB_STEP_SUMMARY"
