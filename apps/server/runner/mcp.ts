@@ -1754,6 +1754,7 @@ export function claudePermissionSettings(
       permissions: {
         allow: ["mcp__agentes"],
         deny: [...FILES_DENIED_TOOLS, ...ALWAYS_DENY_RULES, ...INLINE_CODE_DENY_RULES, ...homeDeny],
+        ask: [...ENV_ASK_RULES],
       },
     };
   }
