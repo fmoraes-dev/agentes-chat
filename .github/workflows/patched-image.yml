@@ -82,7 +82,7 @@ jobs:
             packages/engine/test/approvals-level.test.ts packages/engine/test/sandbox.test.ts \
             packages/engine/test/missions.test.ts \
             apps/server/test/runner/brain.test.ts apps/server/test/runner/delegated-tools.test.ts \
-            apps/server/test/runner/mission-runner.test.ts apps/server/test/runner/permission-prompt.test.ts
+            apps/server/test/runner/mission-runner.test.ts apps/server/test/runner/permission-prompt.test.ts apps/server/test/runner/env-ask-rules.test.ts
       # The per-workspace switches for env files and force push: the setting and its migration, the git proxy and its
       # branch patterns, the runner's command gate, the config schema, the Settings screen and the strings it reads.
       - name: Approvals switch tests
