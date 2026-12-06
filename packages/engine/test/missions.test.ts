@@ -1517,6 +1517,61 @@ describe("missions (ADR 0029)", () => {
       expect((await ask(main.taskId, env)).status).toBe("pending");
     });
 
+    test("an env card answered or open when the switch goes off grants nothing; a plain card and the switch back on are unchanged", async () => {
+      setEnvFilesAsk(true);
+      const { view, main, prompt: ask } = await working();
+      const choose = (envFilesAsk: boolean) => setSensitiveOperations(f.db, f.owner.id, f.org.id, { envFilesAsk });
+      await choose(true);
+      const scope = { cwd: "/w/app", folders: ["/w/app"], home: "/w" };
+      const open = async (command: string) => {
+        const card = await ask(main.taskId, { tool_name: "Bash", input: { command }, scope });
+        expect(card.status).toBe("pending");
+        return card.request_id as string;
+      };
+      const allowed = await open("cat .env");
+      const waiting = await open("cat .env.local");
+      const plain = await open("swift build");
+      const old = await open("swift test");
+      for (const id of [allowed, plain, old]) await decideCommand(md(), f.owner.id, f.org.id, view.id, id, "allow");
+      // A card opened before cards said what they were for: no `env` in its event.
+      await f.db.execute(
+        sql`update mission_events set data = data - 'envCall' - 'envAsk' where data->>'promptId' = ${old}`,
+      );
+      for (const id of [allowed, plain, old])
+        expect(await ask(main.taskId, { request_id: id })).toEqual({ behavior: "allow" });
+      await choose(false);
+      // Off: the env card, answered or not, and the one that can't say what it was, are refused as a secret is.
+      for (const id of [allowed, waiting, old]) {
+        expect([id, await ask(main.taskId, { request_id: id })]).toEqual([
+          id,
+          expect.objectContaining({ behavior: "deny", code: "secret" }),
+        ]);
+      }
+      // A card known to be no env file keeps its answer.
+      expect(await ask(main.taskId, { request_id: plain })).toEqual({ behavior: "allow" });
+      // A write to an env file opens a card even with the switch off (upstream); answered then, it stays upstream's.
+      const wrote = { tool_name: "Write", input: { file_path: "/w/app/.env" }, scope };
+      await setCommandApproval(md(), f.owner.id, f.org.id, view.id, "always");
+      const offCard = (await ask(main.taskId, wrote)).request_id as string;
+      await decideCommand(md(), f.owner.id, f.org.id, view.id, offCard, "allow");
+      expect(await ask(main.taskId, { request_id: offCard })).toEqual({ behavior: "allow" });
+      // The same write opened while off but answered while on is an env approval: nothing once it is off again.
+      const later = (await ask(main.taskId, wrote)).request_id as string;
+      await choose(true);
+      await decideCommand(md(), f.owner.id, f.org.id, view.id, later, "allow");
+      await choose(false);
+      expect(await ask(main.taskId, { request_id: later })).toMatchObject({ behavior: "deny", code: "secret" });
+      expect(await ask(main.taskId, { request_id: offCard })).toEqual({ behavior: "allow" });
+      // The server stops unlocking: the same.
+      await choose(true);
+      setEnvFilesAsk(false);
+      expect(await ask(main.taskId, { request_id: allowed })).toMatchObject({ behavior: "deny", code: "secret" });
+      // On again: the answers stand, as nothing was spent or deleted.
+      setEnvFilesAsk(true);
+      expect(await ask(main.taskId, { request_id: allowed })).toEqual({ behavior: "allow" });
+      expect(await ask(main.taskId, { request_id: old })).toEqual({ behavior: "allow" });
+    });
+
     describe("Pedir aprovação de comandos (the deny list, plain reads, the judge)", () => {
       /** What the fake judge says about commands (mission_command_risk), and how often it was asked. */
       let risk: number | "error" = 0;
