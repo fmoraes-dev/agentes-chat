@@ -19,6 +19,7 @@ import type { CallCheck, ToolContext, ToolDefinition, ToolOutput, ToolSource } f
 import {
   BRANCH_DELETE_AUDIT,
   type BranchBlock,
+  type BranchFacts,
   branchBlock,
   branchTrail,
   githubToken,
@@ -392,7 +393,8 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
         return { ok: true };
       };
       const forceCheck = async (input: Record<string, unknown>, c: ToolContext): Promise<CallCheck> => {
-        if (!repoOf(input.repo)) return { ok: false, message: badRepo };
+        const repo = repoOf(input.repo);
+        if (!repo) return { ok: false, message: badRepo };
         const branch = str(input.branch);
         if (!validBranch(branch)) {
           return {
@@ -402,12 +404,23 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
         }
         const self = await getAgentCached(c.db, c.orgId, c.agentId);
         const handle = self?.handle ?? "";
+        // The host's word now, for every branch a force push may go to: the default branch or a rule can come after
+        // the agent made it, and no answer refuses (the proxy asks again on the push itself).
+        const reread = async (blockOf: (facts: BranchFacts) => BranchBlock | null): Promise<CallCheck> => {
+          const facts = await factsOf(c, repo, [branch]);
+          if (typeof facts === "string") return { ok: false, message: facts };
+          const block = blockOf(facts);
+          if (!block) return { ok: true };
+          return {
+            ok: false,
+            message: `${branch} is ${blocked(block, host)}: a force push never goes there. Push to agentes/${handle}/<topic> and open a ${host.request}.`,
+          };
+        };
         if ([handle, ...(self?.previousHandles ?? [])].some((h) => branch.startsWith(`agentes/${h}/`)))
-          return { ok: true };
+          return reread((facts) => branchBlock(facts, branch, false));
         // Besides agentes/<handle>/…, a branch under the server's patterns that this agent created through the proxy.
         const patterns = await forcePushPatterns(c.db, c.orgId);
-        const repo = repoOf(input.repo);
-        if (repo && patternFits(patterns, branch, "")) {
+        if (patternFits(patterns, branch, "")) {
           const trail = await branchTrail(
             c.db,
             { orgId: c.orgId, connectionId: connection.id, repo: repo.name },
@@ -415,18 +428,9 @@ export function createGitToolSource(deps: GitToolDeps): ToolSource {
           );
           // Whether the tip now is still the one the proxy saw is read on the push itself: only then is it known.
           if (trailIsAgents(trail, c.agentId)) {
-            const facts = await factsOf(c, repo, [branch]);
-            if (typeof facts === "string") return { ok: false, message: facts };
-            const block = patternFits(patterns, branch, facts.defaultBranch)
-              ? branchBlock(facts, branch, false)
-              : "default";
-            if (block) {
-              return {
-                ok: false,
-                message: `${branch} is ${blocked(block, host)}: a force push never goes there. Push to agentes/${handle}/<topic> and open a ${host.request}.`,
-              };
-            }
-            return { ok: true };
+            return reread((facts) =>
+              patternFits(patterns, branch, facts.defaultBranch) ? branchBlock(facts, branch, false) : "default",
+            );
           }
         }
         return {

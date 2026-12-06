@@ -14,6 +14,7 @@ import { rightHandPlaceOn } from "../right-hand-seats";
 import { standingRefusal } from "../standing";
 import { CONNECTOR_ALL, freshGrantedKeys, grantKey, isAllowed, toolAccess } from "../tools/scopes";
 import {
+  type BranchBlock,
   branchBlock,
   branchTrail,
   claimForcePush,
@@ -593,6 +594,22 @@ async function proxyGit(
     }
   }
   if (ungranted.length > 0) told.add(onHost(otherBranchPointer(ungranted, agent.handle)));
+  /** Why an approved push to a branch is refused now, from the host's word (`unknown`: it gave none): `[short, long]`. */
+  const blockedNow = (block: BranchBlock | "unknown", branch: string, then: string): [string, string] =>
+    block === "unknown"
+      ? [
+          `${host.label} didn't answer`,
+          `${host.label} didn't say whether ${branch} is protected: nothing was pushed, try again`,
+        ]
+      : block === "missing"
+        ? [
+            `not on ${host.label}`,
+            `${branch} isn't on ${host.label}: an approval covers updating a branch, never creating one`,
+          ]
+        : [
+            block === "default" ? "the default branch" : "protected",
+            `${branch} is ${block === "default" ? "the default branch" : "protected"}: ${then}`,
+          ];
   // A granted branch may have become the default or protected since: its host says so now, and no answer refuses.
   if (reasons.size === 0 && granted.size > 0) {
     const facts = await host.branchFacts(at, bearer, parsed.path, [
@@ -601,21 +618,11 @@ async function proxyGit(
     for (const [ref, { branch }] of granted) {
       const block = facts ? branchBlock(facts, branch, false) : "unknown";
       if (!block) continue;
-      const [short, long] =
-        block === "unknown"
-          ? [
-              `${host.label} didn't answer`,
-              `${host.label} didn't say whether ${branch} is protected: nothing was pushed, try again`,
-            ]
-          : block === "missing"
-            ? [
-                `not on ${host.label}`,
-                `${branch} isn't on ${host.label}: an approval covers updating a branch, never creating one`,
-              ]
-            : [
-                block === "default" ? "the default branch" : "protected",
-                `${branch} is ${block === "default" ? "the default branch" : "protected"}: push to agentes/${agent.handle}/<topic> and open a ${host.request}; merging is a separate step`,
-              ];
+      const [short, long] = blockedNow(
+        block,
+        branch,
+        `push to agentes/${agent.handle}/<topic> and open a ${host.request}; merging is a separate step`,
+      );
       reasons.set(ref, short);
       told.add(long);
     }
@@ -649,8 +656,20 @@ async function proxyGit(
         const branch = own.get(cmd.ref);
         const key = branch && (await forcePushAsk(deps.db, claims.orgId)) ? pushGrantKey(repoName, branch) : null;
         const approval = key && mayForce ? (await forcePushGrants(deps.db, granting, [key], now)).get(key) : undefined;
-        if (approval) forced.set(cmd.ref, approval);
-        else {
+        if (approval && branch) {
+          // Even an own branch may be the default or protected now: the host says so before the approval is spent.
+          const facts = await host.branchFacts(at, bearer, parsed.path, [branch]);
+          const block = facts ? branchBlock(facts, branch, false) : "unknown";
+          if (block) {
+            const [short, long] = blockedNow(
+              block,
+              branch,
+              `a force push never goes there; push to agentes/${agent.handle}/<topic> and open a ${host.request}`,
+            );
+            reasons.set(cmd.ref, short);
+            told.add(long);
+          } else forced.set(cmd.ref, approval);
+        } else {
           const why = key !== null && mayForce ? askForce : "not a fast-forward (force pushes are not allowed)";
           reasons.set(cmd.ref, why);
           told.add(why);
