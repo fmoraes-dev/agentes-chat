@@ -21,6 +21,7 @@ import {
   PERMISSION_WAIT_MS,
   readOnlyCall,
   rulesFor,
+  SECRET_MESSAGE,
   secretRead,
   secretRefusal,
   TASK_LIMITS,
@@ -344,6 +345,10 @@ export async function handlePermissionPrompt(
   if (requestId) {
     const [p] = await readPrompts(deps.db, mission.id, requestId);
     if (!p || p.taskId !== task.id) return deny("That request is unknown.", "unknown");
+    // The switch is read again here: an env card opened or answered while the switch was on grants nothing once it is off.
+    if ((p.state === "allowed" || p.state === "pending") && (await envCardOff(deps.db, mission, p.id))) {
+      return deny(SECRET_MESSAGE, "secret");
+    }
     if (p.state === "allowed") return allow();
     if (p.state === "denied")
       return deny("A person said no. Don't try this command again; continue another way or report.", "person");
@@ -416,6 +421,8 @@ export async function handlePermissionPrompt(
       command: shown,
       rules,
       ...(agentKind ? { agentKind } : {}),
+      envCall: envFileCall(tool, input, scope ?? undefined),
+      envAsk: envAsks,
     });
     return postMissionMessage(
       deps,
@@ -433,6 +440,25 @@ export async function handlePermissionPrompt(
   await publishMissionEvent(deps, mission, "command", { promptId });
   await notifyCommand(deps, mission, promptId);
   return JSON.stringify({ status: "pending", request_id: promptId });
+}
+
+/**
+ * Whether this card must not be honored now: the switch is off and the card names an env file (`envCall`, from the
+ * call itself, not the cut display text) that was opened or answered while the switch was on (`envAsk`). One opened
+ * or answered while it was off is upstream's, as ever. A card from before these were recorded may have been either:
+ * refused (fail closed; the agent asks again).
+ */
+async function envCardOff(db: Executor, mission: MissionRow, promptId: string) {
+  if (await envFilesAsk(db, mission.orgId)) return false;
+  const [row] = rowsOf<{ call: string | null; opened: string | null; answered: string | null }>(
+    await db.execute(sql`select p.data->>'envCall' as call, p.data->>'envAsk' as opened,
+        (select d.data->>'envAsk' from ${missionEvents} d
+          where d.mission_id = p.mission_id and d.kind = 'command_decided' and d.data->>'promptId' = ${promptId}
+          order by d.created_at limit 1) as answered
+      from ${missionEvents} p
+      where p.mission_id = ${mission.id}::uuid and p.kind = 'command_prompt' and p.data->>'promptId' = ${promptId}`),
+  );
+  return row?.call !== "false" && (row?.opened !== "false" || row?.answered !== "false");
 }
 
 /** The kind "Aprovar sempre para o agente" keeps for a shell command code would let run (`forbiddenReason`), or null. */
@@ -494,7 +520,12 @@ export async function decideCommand(
     }
   }
   await deps.db.transaction(async (tx) => {
-    await recordMissionEvent(tx, mission, "command_decided", { promptId, decision, by: userId });
+    await recordMissionEvent(tx, mission, "command_decided", {
+      promptId,
+      decision,
+      by: userId,
+      envAsk: await envFilesAsk(tx, orgId),
+    });
     if (decision === "always") await addMissionAllowRules(tx, mission, p.rules, { userId, promptId });
     if (decision === "agent" && p.agentKind) {
       await addApprovalRules(
