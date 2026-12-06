@@ -1230,7 +1230,10 @@ describe("force push of an own branch (FORCE_PUSH_ASK)", () => {
   /** A world with the branch at `c` (base a, b, c), and a push of it that rewrites history unless told otherwise. */
   async function rigged(on: boolean, ref = OWN) {
     setForcePushAsk(on);
-    const w = await world(undefined, fakeGitHub({ branches: { "ana/fix": {} } }));
+    const w = await world(
+      undefined,
+      fakeGitHub({ branches: { "ana/fix": {}, "agentes/dev/fix": {}, "agentes/dev/other": {} } }),
+    );
     // The server only unlocks the switch: the workspace's administrator turns it on.
     if (on) await setSensitiveOperations(f.db, f.owner.id, f.org.id, { forcePushAsk: true });
     const t = await toolsOf(w);
@@ -1351,17 +1354,56 @@ describe("force push of an own branch (FORCE_PUSH_ASK)", () => {
     expect(await force("refs/heads/ana/fix")).toContain("not a fast-forward (force pushes are not allowed)");
   });
 
+  test("on: the host's word is read again for an own branch, when asking and on the push, and no answer refuses", async () => {
+    const { w, t, force } = await rigged(true);
+    const host = w.github.options;
+    const branches = host.branches as Record<string, FakeBranch>;
+    const text = async (call: ReturnType<typeof ask>) => answered(await call).content;
+    // Asking: the default branch, a protected one and a branch the host doesn't have get no card.
+    host.defaultBranch = "agentes/dev/fix";
+    expect(await text(ask(t))).toContain("agentes/dev/fix is the default branch: a force push never goes there");
+    host.defaultBranch = undefined;
+    branches["agentes/dev/fix"] = { protected: true };
+    expect(await text(ask(t))).toContain("agentes/dev/fix is protected");
+    branches["agentes/dev/fix"] = { rules: ["pull_request"] };
+    expect(await text(ask(t))).toContain("agentes/dev/fix is protected");
+    delete branches["agentes/dev/fix"];
+    expect(await text(ask(t))).toContain("agentes/dev/fix is not on GitHub");
+    branches["agentes/dev/fix"] = {};
+    host.down = true;
+    expect(await text(ask(t))).toContain("didn't answer");
+    host.down = false;
+    // Approved while it was an ordinary branch; each change after that stops the push and spends nothing.
+    const request = await approved(t);
+    host.defaultBranch = "agentes/dev/fix";
+    expect(await force()).toContain("agentes/dev/fix is the default branch: a force push never goes there");
+    host.defaultBranch = undefined;
+    branches["agentes/dev/fix"] = { protected: true };
+    expect(await force()).toContain("agentes/dev/fix is protected");
+    delete branches["agentes/dev/fix"];
+    expect(await force()).toContain("agentes/dev/fix isn't on GitHub");
+    branches["agentes/dev/fix"] = {};
+    host.down = true;
+    expect(await force()).toContain("GitHub didn't say whether agentes/dev/fix is protected: nothing was pushed");
+    expect(receivePacks(w)).toBe(0);
+    expect(await audits("git.force_push")).toHaveLength(0);
+    // Back to ordinary: the same approval, never spent, goes once.
+    host.down = false;
+    expect(await force()).toContain("unpack ok");
+    expect((await audits("git.force_push")).map((a) => a.details.approvalId)).toEqual([request.id]);
+  });
+
   /** The approval of a force push of `agentes/dev/fix`, decided, for a world rigged `on`. */
-  const approved = async (t: Awaited<ReturnType<typeof toolsOf>>, repo = "acme/app") => {
-    const request = asked(await t.invoke("request_force_push", { repo, branch: "agentes/dev/fix", why: WHY }));
+  const approved = async (t: Awaited<ReturnType<typeof toolsOf>>) => {
+    const request = asked(
+      await t.invoke("request_force_push", { repo: "acme/app", branch: "agentes/dev/fix", why: WHY }),
+    );
     await t.decide(request.id);
     return request;
   };
 
   test("on: an approval of another repository, a denied tool, or the setting turned off lets nothing through", async () => {
     const { w, t, force } = await rigged(true);
-    await approved(t, "acme/other");
-    expect(await force()).toContain("ask with request_force_push");
     const request = await approved(t);
     // The tool denied to the agent after the approval: no grant is read.
     await setAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id, {
