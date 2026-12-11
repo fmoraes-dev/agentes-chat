@@ -298,6 +298,20 @@ describe("pack reading", () => {
     expect(patternFits([], "feature/x", "main")).toBe(false);
   });
 
+  test("a bare * takes any name, flat ones too, and gives up only the default branch", () => {
+    expect(matchesBranchGlob("*", "hotfix-x")).toBe(true);
+    expect(matchesBranchGlob("*", "a/b/c")).toBe(true);
+    expect(matchesBranchGlob("*", "")).toBe(false);
+    expect(matchesBranchGlob("*", "agentes/other/x")).toBe(false);
+    expect(patternFits(["*"], "hotfix-x", "main")).toBe(true);
+    expect(patternFits(["*"], "main", "main")).toBe(false);
+    expect(patternFits(["*"], "feature/main", "feature/main")).toBe(false);
+    expect(patternFits(["*"], "hotfix-x", "")).toBe(true);
+    // Other patterns keep their rule: one that would match the default branch is no pattern.
+    expect(patternFits(["feature/*", "*"], "feature/x", "feature/main")).toBe(true);
+    expect(patternFits(["feature/*"], "feature/x", "feature/main")).toBe(false);
+  });
+
   test("the computer credential: valid, tampered, expired", () => {
     const claims = { orgId: "o", agentId: "a", sandboxId: "s", gen: 0, exp: Math.floor(Date.now() / 1000) + 60 };
     const token = issueGitToken(SECRET, claims);
@@ -961,6 +975,12 @@ describe("branches that aren't the agent's own", () => {
     // Rules about deleting and force pushing don't guard an update: this one goes.
     github.options.branches = { main: {}, "ana/fix": { rules: ["deletion", "non_fast_forward"] } };
     expect(await push("refs/heads/ana/fix")).toContain("unpack ok");
+    // So does a rule that only asks for a pull request's review; one that blocks pushes still does.
+    github.options.branches = { main: {}, "ana/fix": { rules: ["copilot_code_review"] } };
+    expect(await push("refs/heads/ana/fix")).toContain("unpack ok");
+    github.options.branches = { main: {}, "ana/fix": { rules: ["copilot_code_review", "required_status_checks"] } };
+    expect(await push("refs/heads/ana/fix")).toContain("ana/fix is protected");
+    github.options.branches = { main: {}, "ana/fix": { rules: ["deletion", "non_fast_forward"] } };
     const rewritten = commitObject([], "rewritten");
     const force = await push("refs/heads/ana/fix", b.oid, rewritten);
     expect(force).toContain("not a fast-forward");
@@ -971,7 +991,7 @@ describe("branches that aren't the agent's own", () => {
     );
     github.options.down = true;
     expect(await push("refs/heads/ana/fix")).toContain("GitHub didn't say whether ana/fix is protected");
-    expect(receivePacks(w)).toBe(1);
+    expect(receivePacks(w)).toBe(2);
   });
 
   test("delete_branches: one card for the whole batch, Aprovar sempre keeps the tool; deleted only once a person approves", async () => {
@@ -1663,6 +1683,67 @@ describe("branches an agent created under FORCE_PUSH_BRANCHES", () => {
     await odd.created("refs/heads/feature/main", f.agent.id);
     expect(answered(await odd.ask("feature/main")).isError).toBe(true);
     expect(receivePacks(odd.w)).toBe(0);
+  });
+
+  test("a bare *: any new name goes, a ruleset that only asks for a review guards nothing, one that gates pushes still does", async () => {
+    const { w, base, work, push } = await rigged(["*"], {
+      guarded: {
+        "hotfix-x": ["copilot_code_review"],
+        "gated-pr": ["copilot_code_review", "pull_request"],
+        "gated-checks": ["required_status_checks"],
+        "gated-unknown": ["some_future_rule"],
+      },
+      branches: {
+        develop: { protected: true },
+        viewed: { rules: ["copilot_code_review"] },
+        "gated-old": { rules: ["pull_request"] },
+      },
+    });
+    expect(await push("refs/heads/hotfix-x", ZERO_OID, work, base, work)).toContain("ok refs/heads/hotfix-x");
+    expect(await created("refs/heads/hotfix-x")).toHaveLength(1);
+    const more = commitObject([work.oid], "more");
+    expect(await push("refs/heads/hotfix-x", work.oid, more, more)).toContain("ok refs/heads/hotfix-x");
+    expect(await push("refs/heads/fresh/nested/name", ZERO_OID, base, base)).toContain(
+      "ok refs/heads/fresh/nested/name",
+    );
+    expect(receivePacks(w)).toBe(3);
+    for (const name of ["gated-pr", "gated-checks", "gated-unknown"])
+      expect(await push(`refs/heads/${name}`, ZERO_OID, base, base)).toContain(
+        `${name} is guarded by a rule on GitHub`,
+      );
+    // Names that exist, protected or ruled: never the agent's, and the creation of a taken name is refused.
+    expect(await push("refs/heads/develop", ZERO_OID, base, base)).toContain("develop exists already");
+    expect(await push("refs/heads/develop", base.oid, work, work)).toContain(
+      "not your branch (ask with request_branch_push)",
+    );
+    expect(await push("refs/heads/gated-old", base.oid, work, work)).toContain("not your branch");
+    expect(receivePacks(w)).toBe(3);
+    // The agent's own prefix is what it was.
+    expect(await push("refs/heads/agentes/dev/own", ZERO_OID, base, base)).toContain("ok refs/heads/agentes/dev/own");
+    // Another agent's prefix (or a mission's) is not a name `*` hands out.
+    expect(await push("refs/heads/agentes/other/x", ZERO_OID, base, base)).toContain("agents create only branches");
+  });
+
+  test("a bare *: the default branch stays closed, and a force push still needs a card for a branch the agent created, never for another's", async () => {
+    const { w, t, base, work, push, ask } = await rigged(["*"], {
+      branches: { main: {}, "theirs-flat": {}, develop: { protected: true } },
+    });
+    expect(await push("refs/heads/main", ZERO_OID, base, base)).toContain("agents create only branches");
+    expect(await push("refs/heads/main", base.oid, work, work)).toContain("not your branch");
+    expect(answered(await ask("main")).isError).toBe(true);
+    expect(answered(await ask("develop")).isError).toBe(true);
+    expect(answered(await ask("theirs-flat")).isError).toBe(true);
+    expect(await push("refs/heads/flat-mine", ZERO_OID, work, base, work)).toContain("ok refs/heads/flat-mine");
+    const rewritten = commitObject([base.oid], "rewritten");
+    expect(await push("refs/heads/flat-mine", work.oid, rewritten, rewritten)).toContain("not a fast-forward");
+    const request = asked(await ask("flat-mine"));
+    expect(await push("refs/heads/flat-mine", work.oid, rewritten, rewritten)).toContain("not a fast-forward");
+    await t.decide(request.id);
+    expect(await push("refs/heads/flat-mine", work.oid, rewritten, rewritten)).toContain("ok refs/heads/flat-mine");
+    // Someone else's flat branch is never forced, with or without a card for it.
+    const theirs = commitObject([], "theirs");
+    expect(await push("refs/heads/theirs-flat", base.oid, theirs, theirs)).toContain("not your branch");
+    expect(receivePacks(w)).toBe(2);
   });
 
   test("rebase workflow: create, push, upstream moves, force push needs a card, spent once, a new push asks again", async () => {
