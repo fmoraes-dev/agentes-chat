@@ -470,8 +470,10 @@ test("FORCE_PUSH_BRANCHES is empty by default (agentes/<handle>/ alone) and take
     "test/*",
     "ana/ci/*",
   ]);
-  // Only a folder and /*: a bare star, a name, a star inside a name, or a regex are refused.
-  for (const bad of ["*", "main", "feature/x", "feat*/a", "fe(a|b)/*", "/*", "feature/**"]) {
+  // A bare star takes any branch; the rest is a folder and /*.
+  expect(loadConfig({ ...valid, FORCE_PUSH_BRANCHES: "*" }).FORCE_PUSH_BRANCHES).toEqual(["*"]);
+  // A name, a star inside a name, or a regex are refused.
+  for (const bad of ["main", "**", "*/*", "a*", "feature/x", "feat*/a", "fe(a|b)/*", "/*", "feature/**"]) {
     expect(() => loadConfig({ ...valid, FORCE_PUSH_BRANCHES: bad })).toThrow();
   }
 });

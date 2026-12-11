@@ -105,8 +105,13 @@ export interface BranchFacts {
   branches: Map<string, BranchFact>;
 }
 
-/** Ruleset rules about creating, deleting or force pushing a branch: the proxy decides those itself. */
-const UPDATE_NEUTRAL_RULES = new Set(["creation", "deletion", "non_fast_forward"]);
+/**
+ * Ruleset rules that never stop a push: creating, deleting or force pushing a branch (the proxy decides those
+ * itself) and `copilot_code_review` (it only asks for a review on pull requests). Every other type, `code_scanning`
+ * and `code_quality` included (GitHub can refuse a ref update that lacks their results), and any type not named
+ * here guards.
+ */
+const UPDATE_NEUTRAL_RULES = new Set(["creation", "deletion", "non_fast_forward", "copilot_code_review"]);
 
 export type BranchBlock = "missing" | "default" | "protected";
 
