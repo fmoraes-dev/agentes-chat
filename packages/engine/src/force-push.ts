@@ -17,7 +17,7 @@ export function setForcePushAsk(on: boolean) {
 
 /**
  * The folders besides `agentes/<handle>/` whose branches an agent may force-push when it created them
- * (`FORCE_PUSH_BRANCHES`, ADR 0024 addendum): each `<folder>/*`, as the config checked it. Empty: only its own
+ * (`FORCE_PUSH_BRANCHES`, ADR 0024 addendum): each `<folder>/*` or a bare `*`, as the config checked it. Empty: only its own
  * `agentes/` branches, as upstream has it.
  */
 let globs: readonly string[] = [];
@@ -26,16 +26,25 @@ export function setForcePushBranches(list: readonly string[]) {
   globs = [...list];
 }
 
-/** `folder/*` takes every branch under that folder (nested ones too), never the folder's name alone. */
+/**
+ * `folder/*` takes every branch under that folder (nested ones too), never the folder's name alone; a bare `*` takes
+ * any branch but the `agentes/` namespace, which stays each agent's own prefix.
+ */
 export const matchesBranchGlob = (glob: string, branch: string) =>
-  glob.endsWith("/*") && branch.length > glob.length - 1 && branch.startsWith(glob.slice(0, -1));
+  glob === "*"
+    ? branch.length > 0 && !branch.startsWith("agentes/")
+    : glob.endsWith("/*") && branch.length > glob.length - 1 && branch.startsWith(glob.slice(0, -1));
 
 /**
  * Whether a pattern makes `branch` one of an agent's to force-push in a repository whose default branch is
- * `defaultBranch`: a pattern that would also match that default branch is no pattern there, whatever the config says.
+ * `defaultBranch`: a pattern that would also match that default branch is no pattern there, whatever the config says,
+ * except a bare `*`, which matches every name and so only gives up the default branch itself.
  */
 export const patternFits = (patterns: readonly string[], branch: string, defaultBranch: string) =>
-  patterns.some((g) => matchesBranchGlob(g, branch) && !matchesBranchGlob(g, defaultBranch));
+  patterns.some(
+    (g) =>
+      matchesBranchGlob(g, branch) && (g === "*" ? branch !== defaultBranch : !matchesBranchGlob(g, defaultBranch)),
+  );
 
 /** Whether the server unlocks the switch (`setForcePushAsk`): where it doesn't, no workspace asks for force pushes. */
 export const forcePushAskInstance = () => unlocked;
