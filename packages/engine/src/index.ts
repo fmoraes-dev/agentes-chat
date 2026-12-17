@@ -199,8 +199,8 @@ export {
   type WebFace,
 } from "./fonts/library";
 export { FONT_MAX_BYTES, FontError, fontMediaType, readFont, sniffFont } from "./fonts/sfnt";
-export { parseNumber, percentile } from "./format";
 export * from "./force-push";
+export { parseNumber, percentile } from "./format";
 export * from "./gateway";
 export * from "./gif-key";
 export * from "./git/branches";

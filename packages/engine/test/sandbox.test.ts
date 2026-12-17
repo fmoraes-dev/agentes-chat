@@ -49,8 +49,8 @@ import {
   type VoiceDeps,
   vaultUpdateText,
 } from "../src";
-import { runLabel } from "../src/sandbox-tools";
 import { addApprovalRules } from "../src/approval-rules";
+import { runLabel } from "../src/sandbox-tools";
 import { addMember, addUser, type Fixture, setup } from "./fixtures";
 import { connectedComputer, pairMachine, RUNNER } from "./machine-fixtures";
 
