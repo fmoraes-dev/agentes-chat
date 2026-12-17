@@ -700,7 +700,12 @@ describe("always", () => {
   test("an env file is never allowed here, whatever the level: the agent is sent to the tools whose call asks", () => {
     const scope = { cwd: "/work", folders: ["/work"], home: "/home/ada" };
     const prompt = (tool_name: string, input: Record<string, unknown>, asksFirst: boolean) =>
-      JSON.parse(runPermissionPrompt({ tool_name, input, scope }, { canRun: true, asksFirst, envAsks: true })) as {
+      JSON.parse(
+        runPermissionPrompt(
+          { tool_name, input, scope },
+          { canRun: true, level: asksFirst ? "always" : "risky", envAsks: true },
+        ),
+      ) as {
         behavior: string;
         message?: string;
         code?: string;
@@ -735,7 +740,9 @@ describe("always", () => {
   test("ENV_FILES_ASK off: an env file is refused as upstream refused it, at every level", () => {
     const scope = { cwd: "/work", folders: ["/work"], home: "/home/ada" };
     const prompt = (tool_name: string, input: Record<string, unknown>, asksFirst: boolean) =>
-      JSON.parse(runPermissionPrompt({ tool_name, input, scope }, { canRun: true, asksFirst })) as {
+      JSON.parse(
+        runPermissionPrompt({ tool_name, input, scope }, { canRun: true, level: asksFirst ? "always" : "risky" }),
+      ) as {
         behavior: string;
         message?: string;
         code?: string;
