@@ -621,6 +621,11 @@ describe("runs outside a mission: only obvious harm is refused", () => {
 
   test("bracket sets, braces and the system's names stand for secrets the way the shell reads them", () => {
     const reads = (command: string) => secretRead("Bash", { command }, scope);
+    // An env file is asked about, not refused (ADR 0173 addendum); with env files refused it reads as upstream's secret.
+    const namesIt = (command: string) =>
+      command.includes(".e")
+        ? envFileCall("Bash", { command }, scope) && secretRead("Bash", { command }, scope, true)
+        : reads(command);
     for (const command of [
       "cat ~/.s[s7-2]h/config",
       "cat .e[n8-1]v",
@@ -644,13 +649,13 @@ describe("runs outside a mission: only obvious harm is refused", () => {
       "cat ~/.s{s,q}\\h/config",
       'cat ~/".s"{s,q}h/config',
     ]) {
-      expect([command, reads(command)]).toEqual([command, true]);
+      expect([command, namesIt(command)]).toEqual([command, true]);
       // A credential store is refused outside a mission too (a project's `.env` isn't one there).
       if (!command.includes("{") && !command.includes(".e"))
         expect([command, codeOf(command)]).toEqual([command, "secret"]);
     }
     for (const command of ["x=$(cat .e{n,q}v)", "(cat .e{n,q}v)", "cat<.e{n..n}v", "cat ~/.$'s'sh/config"]) {
-      expect([command, reads(command)]).toEqual([command, true]);
+      expect([command, namesIt(command)]).toEqual([command, true]);
     }
     // Code run as a bash script: the person's own credential stores.
     for (const code of ["cat ~/.s{s,q}h/config", 'cat ~/.s{s,q}"h"/id_rsa', "bash <<X\ncat ~/.s{s,q}h/config\nX"]) {
@@ -660,7 +665,8 @@ describe("runs outside a mission: only obvious harm is refused", () => {
     expect(badActorCode(`cat > data.json <<'X'\n${objects}\nX`, "bash")).toBeNull();
     expect(secretRead("Glob", { pattern: "~/.s{s,q}h/*" }, scope)).toBe(true);
     expect(secretRead("Glob", { pattern: "~/.[s][s][h]/*" }, scope)).toBe(true);
-    expect(secretRead("Grep", { pattern: "x", glob: "**/.e[n8-1]v" }, scope)).toBe(true);
+    expect(envFileCall("Grep", { pattern: "x", glob: "**/.e[n8-1]v" }, scope)).toBe(true);
+    expect(secretRead("Grep", { pattern: "x", glob: "**/.e[n8-1]v" }, scope, true)).toBe(true);
     // Ordinary globs and braces, and quoted ones the shell leaves as written, stay ordinary.
     for (const command of [
       "cat ~/notes/[a-c]*.md",
@@ -717,7 +723,8 @@ describe("runs outside a mission: only obvious harm is refused", () => {
       expect(secretRead("Glob", { pattern }, scope)).toBe(false);
     }
     expect(secretRead("Glob", { pattern: `.s${"*".repeat(long)}q` }, scope)).toBe(false);
-    expect(secretRead("Glob", { pattern: `.e${"*".repeat(long)}nv` }, scope)).toBe(true);
+    // An env file asks a person (ADR 0173 addendum) instead of being refused.
+    expect(envFileCall("Glob", { pattern: `.e${"*".repeat(long)}nv` }, scope)).toBe(true);
     // A long word is read only as far as a path or a secret's name can reach: tens of milliseconds.
     expect(performance.now() - started).toBeLessThan(1000);
   });
